@@ -1,0 +1,63 @@
+name: Bug 报告
+description: 反馈象棋迪克的问题（使用疑问请先读 README 与 docs/assist-helper.md）
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: feature
+    attributes:
+      label: 使用功能
+      options:
+        - 连线模式（屏幕识别+悬浮窗）
+        - 学习模式（人机对弈+纠正教学）
+        - 分流页 / 检查更新 / 帮助
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App 版本
+      description: 分流页 → 关于 页可查看版本号（如 3.4-22-gc30c8c6 / versionCode 54）
+      placeholder: "例：3.4 / versionCode 54"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      placeholder: "例：小米 13 / Android 14"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 现象 + 复现步骤（越具体越好：做了什么 → 预期什么 → 实际什么）
+      placeholder: |
+        复现步骤：
+        1. …
+        2. …
+        实际结果：…
+    validations:
+      required: true
+  - type: textarea
+    id: connect-extra
+    attributes:
+      label: 连线模式补充（选填）
+      description: 棋盘来源 App、横屏/竖屏、识别朝向是否正确、识别引擎（ONNX/YOLO）
+    validations:
+      required: false
+  - type: textarea
+    id: diag-log
+    attributes:
+      label: 性能诊断日志（选填）
+      description: 识别变慢类问题：连线页打开"性能诊断"后，Download 目录 XQDK_诊断_*.md 的内容。上传前请自行删减不希望公开的内容。
+    validations:
+      required: false
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: 截图（选填）
+      description: 界面/悬浮窗问题的现象截图（注意遮挡个人账号等隐私信息）
+    validations:
+      required: false

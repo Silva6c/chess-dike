@@ -5,9 +5,15 @@ import java.util.List;
 
 
 /**
- * 走法生成与将军检测（2026-11-09 自同源上游 chess-fish/chinese-chess-android 移植，
- * GPL-3.0，仅改包名——本仓 Board/Move/Position/Piece 与其同源，API 已逐一核对兼容）。
- * PossibleToPositions 返回的是"完全合法"的走法：走完之后己方将帅不会被攻击（包括将帅照面）。
+ * Created by 77304 on 2021/4/4.
+ *
+ * 走法生成与将军检测。PossibleToPositions 返回的是"完全合法"的走法：走完之后
+ * 己方将帅不会被攻击（包括将帅照面）。
+ *
+ * Modifications Copyright (C) 2026 Silva6c（象棋迪克 XQDK，
+ * https://github.com/Silva6c/chess-dike）：2026-11-09 自同源上游
+ * chess-fish/chinese-chess-android 移植，GPL-3.0，仅改包名——本仓
+ * Board/Move/Position/Piece 与其同源，API 已逐一核对兼容。
  */
 
 public class Rule {

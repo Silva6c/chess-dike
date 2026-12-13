@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.assist.ui
 
 import android.content.Context
@@ -90,16 +95,18 @@ class OverlayChessView @JvmOverloads constructor(
     /** 用户点击棋盘切换候选时回调（非手动模式） */
     var onNextCandidate: (() -> Unit)? = null
 
-    /** 双击棋盘（窗口内两下）触发单次三变解析回调（非手动模式） */
+    /** 三连击小棋盘（1s 窗口内三下）触发单次三变解析回调（非手动模式） */
     var onTripleAnalysis: (() -> Unit)? = null
 
     /** 手动模式点格回调（canonical x,y；未命中棋盘交点不回调） */
     var onCellTap: ((x: Int, y: Int) -> Unit)? = null
 
-    /** 上次非手动抬起时刻（双击检测）；-1 = 无前序。触发三变后重置——
-     *  第三次点击重起新对。哨兵必须显式判断（Robolectric 的 elapsedRealtime
-     *  从 0 起步，"0ms 前点过"的初值会把首下误判成双击） */
-    private var lastBoardTapAt = -1L
+    /** 三连击检测态：窗口锚点 = 本串第一下抬起时刻，count = 已连点数。触发后
+     *  归零——四连点重起新串，不连发三变。
+     *  【雷区】判"无前序"用 count==0 而非时间哨兵：Robolectric 的 elapsedRealtime
+     *  从 0 起步，时间哨兵初值会把首下误判成窗口内（2026-11-09 双击版实测教训） */
+    private var firstBoardTapAt = 0L
+    private var boardTapCount = 0
 
     // ==== 原版资源（与 ChessView 共用同一套图）====
     private val boardBitmap: Bitmap by lazy {
@@ -159,8 +166,9 @@ class OverlayChessView @JvmOverloads constructor(
         /** "我方"色条颜色（原 Color.parseColor 字符串解析常量化，不该发生在重绘热路径） */
         private const val COLOR_RED_BAR = 0xFFE53935.toInt()
         private const val COLOR_DARK_BAR = 0xFF37474F.toInt()
-        /** 双击三变窗口（用户拍板：3s 内两下小棋盘） */
-        private const val TRIPLE_TAP_WINDOW_MS = 3000L
+        /** 三连击三变窗口（2026-11-16 用户拍板改三连击与"三变"语义一致；2026-11-20
+         *  再收紧 1s→0.7s——1s 内仍可能裹进慢速切候选的节奏，0.7s 更贴近"快速连击"） */
+        private const val TRIPLE_TAP_WINDOW_MS = 700L
     }
 
     /** 缩放与棋盘原点（onDraw 中更新） */
@@ -269,13 +277,21 @@ class OverlayChessView @JvmOverloads constructor(
             if (manualMode) {
                 hitCell(event.x, event.y)?.let { onCellTap?.invoke(it.first, it.second) }
             } else {
-                // 双击三变：窗口内第二次抬起触发单次三变（首下仍走候选切换——
+                // 三连击三变：1s 窗口内第三次抬起触发单次三变（前两下仍走候选切换——
                 // 1 路默认下无候选可切，无副作用；服务端三变会重置候选序号）。
-                // 触发后清空：连点三下 = 切换 → 三变 → 切换，不连发三变
+                // 窗口锚定本串第一下；触发后计数归零：四连点 = 切换×2 → 三变 → 切换，
+                // 不连发三变
                 val now = SystemClock.elapsedRealtime()
-                val isDouble = lastBoardTapAt >= 0 && now - lastBoardTapAt <= TRIPLE_TAP_WINDOW_MS
-                lastBoardTapAt = if (isDouble) -1L else now
-                if (isDouble) onTripleAnalysis?.invoke() else onNextCandidate?.invoke()
+                if (boardTapCount == 0 || now - firstBoardTapAt > TRIPLE_TAP_WINDOW_MS) {
+                    firstBoardTapAt = now
+                    boardTapCount = 1
+                    onNextCandidate?.invoke()
+                } else if (++boardTapCount >= 3) {
+                    boardTapCount = 0
+                    onTripleAnalysis?.invoke()
+                } else {
+                    onNextCandidate?.invoke()
+                }
             }
             return true
         }

@@ -38,6 +38,12 @@ class LearnLaunchRobolectricTest {
         assertEquals("轮到你走", tvState.text.toString())
         val btnSide = learn.findViewById<android.widget.Button>(R.id.btn_side)
         assertEquals("执红", btnSide.text.toString())
+        // 教练卡（2026-11-20 提示重设计）：控件在位，初始无内容整卡隐藏
+        val coachCard = learn.findViewById<android.view.View>(R.id.coach_card)
+        assertNotNull("应有教练卡容器", coachCard)
+        assertNotNull("应有档位徽章", learn.findViewById(R.id.tv_coach_badge))
+        assertNotNull("应有主句行", learn.findViewById(R.id.tv_coach_main))
+        assertEquals(android.view.View.GONE, coachCard.visibility)
     }
 
     @Test

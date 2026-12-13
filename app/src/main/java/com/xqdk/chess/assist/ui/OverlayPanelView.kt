@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.assist.ui
 
 import android.content.Context
@@ -15,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.xqdk.chess.R
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 
 /** 状态语义档（颜色由当前主题调色板解析，见 QiPalette）：
@@ -73,6 +79,8 @@ class OverlayModel(
     val engineText: String? = null,
     /** 引擎变招路数（MultiPV 1-3）：左列档位按钮文字 "N变"（默认 1 路算力最全） */
     val multiPv: Int = 1,
+    /** 见招拆招教练窗开启态：按钮选中描边+琥珀文字（2026-11-30 新增，会话级开关） */
+    val coachActive: Boolean = false,
 )
 
 enum class OverlayAction {
@@ -82,7 +90,7 @@ enum class OverlayAction {
     CLOSE,
     /** 切换候选着法（变招） */
     CYCLE_CANDIDATE,
-    /** 单次三变解析（双击小棋盘：临时 MultiPV=3 重搜当前局面，常规档不变） */
+    /** 单次三变解析（0.7s 内连点三下小棋盘：临时 MultiPV=3 重搜当前局面，常规档不变） */
     TRIPLE_ANALYSIS,
     /** 悔棋：回退到上一个已确认局面 */
     UNDO,
@@ -102,12 +110,14 @@ enum class OverlayAction {
     CYCLE_TIME,
     /** 闪电出着：打断当前搜索，立即采纳当前最优（引擎空闲时 no-op） */
     FLASH_STOP,
+    /** 见招拆招：开/关文字拆棋教练窗（第二悬浮窗，会话级开关默认关） */
+    TOGGLE_COACH,
 }
 
 class OverlayPanelView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-) : LinearLayout(context, attrs) {
+) : LinearLayout(context, attrs), OverlayScalable {
 
     private val chess: OverlayChessView
     private val stateDot: View
@@ -129,6 +139,7 @@ class OverlayPanelView @JvmOverloads constructor(
     private val btnManual: TextView
     private val btnTurn: TextView
     private val btnFlash: TextView
+    private val btnCoach: TextView
 
     /**
      * 真正的背景层 = XML 里的 overlay_root：悬浮窗 root 的 background 运行期
@@ -140,6 +151,12 @@ class OverlayPanelView @JvmOverloads constructor(
 
     /** 当前主题调色板（applyTheme 注入；render 只按语义取色，不出现字面色值） */
     private var palette: QiPalette = OverlayTheme.DARK.palette
+
+    /** 当前主题实例（见招拆招按钮选中态切换背景材质用，render 按模型重取） */
+    private var theme: OverlayTheme = OverlayTheme.DARK
+
+    /** 见招拆招按钮选中态缓存：模型值未变则 render 跳过材质重建 */
+    private var lastCoachActive = false
 
     /** 最近一次渲染模型：主题切换后按新调色板重绘动态色（点/点阵/芯片值） */
     private var lastModel: OverlayModel? = null
@@ -167,6 +184,19 @@ class OverlayPanelView @JvmOverloads constructor(
     var onCellTap: ((x: Int, y: Int) -> Unit)? = null
     /** 拖动开始/结束（遮挡黄字拖动豁免等） */
     var onDragStateChange: ((Boolean) -> Unit)? = null
+
+    /**
+     * 显示大小档系数（#20，2026-12-13）：1.0 = 标准。只缩放 XML 子根
+     * （overlay_root），本 View 仍向窗口上报缩放后尺寸——窗口 WRAP_CONTENT
+     * 的 frame 随测量自适应，拖动钳制/遮挡判定读到的 width/height 即可视尺寸。
+     */
+    override var contentScale: Float = 1f
+        set(value) {
+            val v = value.coerceIn(0.5f, 1f)
+            if (field == v) return
+            field = v
+            requestLayout()
+        }
 
     // 关闭二次确认：误触风险大，首次点按进入待确认态，3 秒内再点才真正关闭
     private var closeArmed = false
@@ -213,6 +243,7 @@ class OverlayPanelView @JvmOverloads constructor(
         btnManual = findViewById(R.id.overlay_btn_manual)
         btnTurn = findViewById(R.id.overlay_btn_turn)
         btnFlash = findViewById(R.id.overlay_btn_flash)
+        btnCoach = findViewById(R.id.overlay_btn_coach)
         closeNormalColor = btnClose.currentTextColor
 
         btnPause.setOnClickListener { onAction?.invoke(OverlayAction.PAUSE) }
@@ -226,6 +257,7 @@ class OverlayPanelView @JvmOverloads constructor(
         btnEngine.setOnClickListener { onAction?.invoke(OverlayAction.CYCLE_ENGINE) }
         btnMultiPv.setOnClickListener { onAction?.invoke(OverlayAction.CYCLE_MULTIPV) }
         btnFlash.setOnClickListener { onAction?.invoke(OverlayAction.FLASH_STOP) }
+        btnCoach.setOnClickListener { onAction?.invoke(OverlayAction.TOGGLE_COACH) }
         btnClose.setOnClickListener {
             if (!closeArmed) {
                 closeArmed = true
@@ -296,7 +328,8 @@ class OverlayPanelView @JvmOverloads constructor(
                 "${model.candidateCount}|${candidate.width}"
             if (lastCandidateKey != candKey) {
                 lastCandidateKey = candKey
-                // ⚠ 候选行 maxLines=1 + ellipsize=end（392×197dp 高度契约）：系统
+                // ⚠ 候选行 maxLines=1 + ellipsize=end（392×222dp 高度契约；显示大小档
+                // 只做整体等比缩放，不改变行数/列宽）：系统
                 // 省略号作用在整行文本尾部，会把拼在后面的点阵连同"✓"一起截掉
                 // （体检 P1：多候选指示常态失效）。文本先按"留出点阵宽度"自行
                 // ellipsize，点阵恒可见；width 未就绪（首帧）先不截，下次渲染修正
@@ -351,6 +384,12 @@ class OverlayPanelView @JvmOverloads constructor(
             btnMultiPv.text = "${model.multiPv}变"
         }
 
+        // 见招拆招按钮选中态：激活=琥珀描边+琥珀文字（缓存比对，状态翻转才重建材质）
+        if (lastCoachActive != model.coachActive) {
+            lastCoachActive = model.coachActive
+            renderCoachState()
+        }
+
         chess.pieces = model.pieces
         chess.arrowFrom = model.arrowFrom
         chess.arrowTo = model.arrowTo
@@ -379,6 +418,7 @@ class OverlayPanelView @JvmOverloads constructor(
      * 每个视图各取一份 Drawable 实例，禁止共享（陷阱 ③）。
      */
     fun applyTheme(theme: OverlayTheme) {
+        this.theme = theme
         palette = theme.palette
         bgLayer.background = theme.background(context)
 
@@ -402,6 +442,9 @@ class OverlayPanelView @JvmOverloads constructor(
             v.setTextColor(palette.fg)
         }
 
+        // 见招拆招：选中态由 lastCoachActive 决定（换肤后按当前模型恢复琥珀描边）
+        renderCoachState()
+
         // 关闭二次确认可能正处于待确认态：按新主题保留状态
         closeNormalColor = palette.fg
         if (closeArmed) btnClose.setTextColor(palette.danger) else btnClose.setTextColor(closeNormalColor)
@@ -420,6 +463,14 @@ class OverlayPanelView @JvmOverloads constructor(
         QiTone.BAD -> palette.danger
         QiTone.WARN -> palette.amber
         QiTone.NONE -> noneColor
+    }
+
+    /** 见招拆招按钮材质+文字色（选中=琥珀描边琥珀字；render 翻转/applyTheme 换肤共用） */
+    private fun renderCoachState() {
+        btnCoach.setTextColor(if (lastCoachActive) palette.amber else palette.fg)
+        btnCoach.background = if (lastCoachActive)
+            theme.actionBackground(context, palette.stopStroke, palette.stopStrokePressed)
+        else theme.actionBackground(context)
     }
 
     private fun dotColor(kind: OverlayStateKind): Int = when (kind) {
@@ -452,6 +503,79 @@ class OverlayPanelView @JvmOverloads constructor(
         view.text = sb
     }
 
+    /**
+     * 整体等比缩放（#20 显示大小档）：XML 子根按自然尺寸测量后整体 scale，本 View
+     * 按"自然尺寸 × 档位系数"上报；子根按自然尺寸布局，缩放后视觉收进自身边界。
+     * 按钮/迷你棋盘的触摸由 ViewGroup.dispatchTransformedTouchEvent 的逆矩阵自动
+     * 换算，无需手写除以 scale。
+     *
+     * ⚠ 裁边修复（2026-12-13 用户实测"裁边而不是等比缩小"）：WRAP_CONTENT 窗口的
+     * ViewRootImpl.measureHierarchy 会先用"对话框首选宽度"（config_prefDialogWidth，
+     * 约 320dp）试测，靠 MEASURED_STATE_TOO_SMALL 判断试测是否放得下。旧实现用
+     * resolveSize（不带状态位），窄试测被误判为"够用"，窗口 frame 被钉死在试测
+     * 宽度，而子根仍按自然尺寸绘制 → 右侧/底部被父容器裁剪（裁边）。修复：
+     * 1) 上报尺寸改用 resolveSizeAndState，内容放不下时带 TOO_SMALL，系统遂按
+     *    屏宽重新测量、窗口 frame 与内容尺寸一致；
+     * 2) 任何一次测量都把子根系数钳到 min(档位系数, 可用宽高/自然尺寸)，且
+     *    [onLayout] 再按最终窗口尺寸钳一次——即使窗口最终仍比内容窄（极窄屏
+     *    的标准档），内容也整体等比收缩，绝不裁边。
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val child = getChildAt(0)
+        if (child == null) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        child.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val naturalW = child.measuredWidth
+        val naturalH = child.measuredHeight
+        val specW = View.MeasureSpec.getMode(widthMeasureSpec) != View.MeasureSpec.UNSPECIFIED
+        val specH = View.MeasureSpec.getMode(heightMeasureSpec) != View.MeasureSpec.UNSPECIFIED
+        applyChildScale(
+            child,
+            fitScale(
+                naturalW, naturalH,
+                if (specW) View.MeasureSpec.getSize(widthMeasureSpec) else Int.MAX_VALUE,
+                if (specH) View.MeasureSpec.getSize(heightMeasureSpec) else Int.MAX_VALUE,
+            ),
+        )
+        // 名义尺寸照档位系数上报（带 TOO_SMALL 状态位），窗口 frame 才不会被窄试测钉死
+        setMeasuredDimension(
+            View.resolveSizeAndState(ceil(naturalW * contentScale).toInt(), widthMeasureSpec, 0),
+            View.resolveSizeAndState(ceil(naturalH * contentScale).toInt(), heightMeasureSpec, 0),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val child = getChildAt(0)
+        if (child == null) {
+            super.onLayout(changed, l, t, r, b)
+            return
+        }
+        // 按最终窗口尺寸再钳一次：窗口被系统钳窄时整体等比收缩而非裁边
+        applyChildScale(child, fitScale(child.measuredWidth, child.measuredHeight, width, height))
+        child.layout(0, 0, child.measuredWidth, child.measuredHeight)
+    }
+
+    /** 系数 = min(档位系数, 可用宽/自然宽, 可用高/自然高)；可用宽高 ≤0 视为不限 */
+    private fun fitScale(naturalW: Int, naturalH: Int, maxW: Int, maxH: Int): Float {
+        var s = contentScale
+        if (naturalW > 0 && maxW in 1 until naturalW) s = minOf(s, maxW.toFloat() / naturalW)
+        if (naturalH > 0 && maxH in 1 until naturalH) s = minOf(s, maxH.toFloat() / naturalH)
+        return s
+    }
+
+    /** 子根固定左上 pivot 整体缩放（视觉尺寸即上报尺寸） */
+    private fun applyChildScale(child: View, scale: Float) {
+        child.pivotX = 0f
+        child.pivotY = 0f
+        child.scaleX = scale
+        child.scaleY = scale
+    }
+
     /** MOVE 超过阈值后拦截事件，交给 onTouchEvent 移动整个窗口 */
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
@@ -482,17 +606,19 @@ class OverlayPanelView @JvmOverloads constructor(
             if (dragging && p != null) {
                 p.x = startX + (ev.rawX - downX).toInt()
                 p.y = startY + (ev.rawY - downY).toInt()
-                // 贴边停靠钳制：FLAG_LAYOUT_NO_LIMITS 允许任意坐标，但面板全拖出屏后
-                // 本会话无法找回（体检 P2）——左右全留屏内；垂直方向允许贴边下探/
-                // 上探，仅保留 PARK_KEEP_DP 在内容区内。早先"全面板留屏内"的口径会
-                // 永远够不到屏幕物理底端：TYPE_APPLICATION_OVERLAY 坐标原点在内容区
-                // 顶（⚠ 见 ensureOverlay 坐标系注释），导航栏区域在其坐标系之外
-                //（2026-11-02 用户实测回归）
+                // 贴边停靠钳制（四向同口径）：FLAG_LAYOUT_NO_LIMITS 允许任意坐标，但
+                // 面板全拖出屏后本会话无法找回（体检 P2）——四个方向都允许贴边停靠，
+                // 任一方向仅保留 PARK_KEEP_DP 可见条可抓回。垂直"全面板留屏内"的旧
+                // 口径会永远够不到屏幕物理底端：TYPE_APPLICATION_OVERLAY 坐标原点在
+                // 内容区顶（⚠ 见 ensureOverlay 坐标系注释），导航栏区域在其坐标系之
+                // 外（2026-11-02 用户实测回归）；横向"左右全留屏内"的旧口径在面板宽
+                // ≈屏宽时横移范围≈0（392dp 面板实测 ~1084px vs 440dpi 屏 1080px，
+                // 2026-12-01 用户实测"不能左右移动"）
                 if (width > 0 && height > 0) {
                     val availW = resources.displayMetrics.widthPixels
                     val availH = resources.displayMetrics.heightPixels
                     val keepPx = (PARK_KEEP_DP * resources.displayMetrics.density).toInt()
-                    p.x = clampX(p.x, width, availW)
+                    p.x = clampX(p.x, width, availW, keepPx)
                     p.y = clampY(p.y, height, availH, keepPx)
                 }
                 wm?.updateViewLayout(this, p)
@@ -510,12 +636,18 @@ class OverlayPanelView @JvmOverloads constructor(
     }
 
     companion object {
-        /** 贴边停靠时保留在内容区内的最小可见高度（dp）：拖动与建窗落位共用口径 */
+        /** 贴边停靠时任一方向保留的最小可见条（dp）：拖动与建窗落位共用口径 */
         internal const val PARK_KEEP_DP = 48
 
-        /** 左右全留屏内 */
-        internal fun clampX(x: Int, width: Int, availW: Int): Int =
-            x.coerceIn(0, max(0, availW - width))
+        /** 横向允许贴边停靠（左右均可挂出屏幕边缘），仅保留 keepPx 可抓取——
+         *  与 [clampY] 同口径。旧"左右全留屏内"口径在面板宽度≈屏宽时横移范围
+         *  ≈0（392dp 面板实测 ~1084px vs 440dpi 屏 1080px，用户实测"不能左右
+         *  移动"，2026-12-01 修复）；窗口比屏宽时也能左右拖出，48dp 可见条可
+         *  拖回。keepPx ≥ width 的退化情况按全留屏内处理（防区间倒置） */
+        internal fun clampX(x: Int, width: Int, availW: Int, keepPx: Int): Int {
+            val lo = if (width > keepPx) keepPx - width else 0
+            return x.coerceIn(lo, max(lo, availW - keepPx))
+        }
 
         /** 垂直允许贴边下探/上探（挂进导航栏/状态栏区域），仅保留 keepPx 可抓取；
          *  keepPx ≥ height 的退化情况按全留屏内处理（防 coerceIn 区间倒置抛异常） */

@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess
 
 import android.content.Intent
@@ -156,8 +161,9 @@ class LauncherActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 关于：本地对话框（特色功能 + 免责声明 + 鸣谢），不依赖外部站点 */
+    /** 关于：本地对话框（特色功能 + 免责声明 + 鸣谢 + 项目版权/源码渠道），不依赖外部站点 */
     private fun showAboutDialog() {
+        val repoUrl = getString(R.string.app_repo_url)
         val text = "象棋迪克 XQDK v${BuildConfig.VERSION_NAME}\n\n" +
             "特色功能：\n" +
             "· 学习模式：内置 Pikafish 人机对弈、走子纠正教学（幽灵棋子+三解指导）、" +
@@ -165,12 +171,19 @@ class LauncherActivity : AppCompatActivity() {
             "· AI 连线识别：ONNX 角点式（主力）/ YOLO 免校准屏幕识别、自动朝向、" +
             "悬浮窗实时走法建议、开局库速查、多候选与紧急手动模式（只识别提示，不自动走子）；\n\n" +
             DISCLAIMER + "\n\n" +
-            CREDITS
+            CREDITS + "\n\n" +
+            "本项目：象棋迪克 XQDK · 作者 " + getString(R.string.app_author) +
+            " · " + getString(R.string.app_license) + "\n" +
+            "源码：" + repoUrl + "\n" +
+            getString(R.string.about_copyright)
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("关于 · 象棋迪克")
             .setIcon(R.drawable.ic_launcher)
             .setMessage(text)
             .setPositiveButton("我知道了", null)
+            .setNeutralButton("开源地址") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl))) }
+            }
             .show()
     }
 }

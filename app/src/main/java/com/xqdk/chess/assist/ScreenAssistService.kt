@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.assist
 
 import android.app.Notification
@@ -26,14 +31,23 @@ import android.view.WindowManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.xqdk.chess.R
+import com.xqdk.chess.assist.ui.CoachModel
 import com.xqdk.chess.assist.ui.OverlayAction
+import com.xqdk.chess.assist.ui.OverlayCoachView
 import com.xqdk.chess.assist.ui.OverlayModel
 import com.xqdk.chess.assist.ui.OverlayPanelView
+import com.xqdk.chess.assist.ui.OverlayScale
 import com.xqdk.chess.assist.ui.OverlayStateKind
 import com.xqdk.chess.assist.ui.OverlayTheme
 import com.xqdk.chess.assist.ui.QiTone
+import com.xqdk.chess.gamelogic.Board
+import com.xqdk.chess.gamelogic.Move
 import com.xqdk.chess.gamelogic.Piece
+import com.xqdk.chess.gamelogic.Position
+import com.xqdk.chess.gamelogic.Rule
 import com.xqdk.chess.gamelogic.Zobrist
+import com.xqdk.chess.learn.concept.ConceptRules
+import com.xqdk.chess.learn.concept.ThreatNarrative
 import com.xqdk.chess.openbook.BHOpenBook
 import com.xqdk.chess.openbook.BookData
 import com.xqdk.chess.openbook.OpenBook
@@ -70,7 +84,10 @@ class ScreenAssistService : Service() {
         private const val CHANNEL_ID = "assist_foreground"
         private const val NOTIF_ID = 1001
         private const val MIN_FRAME_INTERVAL_MS = 220L
-        /** 仅当悬浮窗面板遮挡棋盘（抓帧前需短暂隐藏面板）时才放慢到该间隔，避免频繁闪烁 */
+        /** 慢路径采样间隔（棋盘未定位/识别不稳定时全图定位推理重，低频采样）。
+         *  ⚠历史语义已废勿据恢复："面板遮挡才放慢、抓帧前隐藏面板"是 FLAG_SECURE
+         *  之前的隐身闪烁机制遗迹——FLAG_SECURE 后面板已从录屏合成剔除，遮挡与
+         *  识别无关（间隔条件里的遮挡判断已删，见 onImageAvailable slowPath） */
         private const val OVERLAY_FRAME_INTERVAL_MS = 1400L
         /** 建议成熟阈值：最佳着法连续未变化的时长，超过即视为"定着"（绿箭头） */
         private const val SUGGEST_STABLE_MS = 1200L
@@ -103,6 +120,63 @@ class ScreenAssistService : Service() {
         /** 识别引擎标识：ONNX 两步式（主力，默认）/ YOLO 检测式（回退），主页单选热切换 */
         const val ENGINE_ONNX = "onnx"
         const val ENGINE_YOLO = "yolo"
+
+        // ==================== 见招拆招教练窗（2026-11-30） ====================
+
+        /**
+         * 批评线锚点 cp（学习模式 GOOD_LOSS_CP 同值）：语义=均势下拦截线 + 档位
+         * 定义锚点，实际裁决吃**胜率损失曲线**（COACH_WIN_TEMP_CP sigmoid 温度
+         * 350，与学习模式 2026-11-22 口径同源）——同样丢兵在败局里相对代价小，
+         * 曲线自然缩放，濒死局自动放行不骚扰。
+         */
+        private const val COACH_GOOD_LOSS_CP = 80
+        /** 胜率换算温度（cp，学习模式 WIN_TEMP_CP 同值同源） */
+        private const val COACH_WIN_TEMP_CP = 350.0
+        /** mate 哨兵参与算术前的钳制值（防哨兵与真值差 9000+ 误判，学习模式同源） */
+        private const val COACH_MATE_CLAMP = 1500
+        /** 批评深度闸门容差：P2 完整搜索深度允许比基准浅 2 层（深度制波动容差） */
+        private const val COACH_DEPTH_TOLERANCE = 2
+        /** 平淡句分数门槛：对方着后我方分较基准劣化 ≥0.3 兵 → 平淡静默
+         *  （"平淡"≠无害——主面板优势行已暴跌时说平淡句互相打脸，改沉默） */
+        private const val COACH_PLAIN_SCORE_DROP_CP = 30
+
+        /** 批评线胜率换算（=COACH_GOOD_LOSS_CP 在基线 0 处的胜率等价 ≈5.69%） */
+        private val COACH_GOOD_WIN_DROP = 0.5 - coachWinRateOf(-COACH_GOOD_LOSS_CP.toDouble())
+
+        /** cp → [0,1] 我方胜率估计（sigmoid，温度见 COACH_WIN_TEMP_CP） */
+        private fun coachWinRateOf(cp: Double): Double =
+            1.0 / (1.0 + kotlin.math.exp(-cp / COACH_WIN_TEMP_CP))
+
+        /**
+         * 批评判定（纯函数，无状态依赖——单测直测 mate 四分支与胜率曲线；
+         * 口径=学习模式拦截同源，2026-11-22 胜率损失曲线）：mate 四分支结构化
+         * （哨兵不进差分）——ourMate>0 我方杀局不批 / baselineMate<0 被杀局不批
+         * （死局无损失可言）/ baselineMate>0 丢杀看是否让穿 −0.8 兵 / 否则胜率
+         * 损失 > 拦截线（濒死局基线胜率已低于线 → 无下降空间自动放行，不骚扰）。
+         */
+        internal fun coachIsBadMove(
+            baselineCp: Int, baselineMate: Int?, ourCp: Int, ourMate: Int?,
+        ): Boolean = when {
+            ourMate != null && ourMate > 0 -> false
+            baselineMate != null && baselineMate < 0 -> false
+            baselineMate != null && baselineMate > 0 -> ourCp < -COACH_GOOD_LOSS_CP
+            else -> {
+                val ourWr = if (ourMate != null) 0.0 else coachWinRateOf(ourCp.toDouble())
+                coachWinRateOf(baselineCp.toDouble()) - ourWr > COACH_GOOD_WIN_DROP
+            }
+        }
+
+        /**
+         * 批评质量闸门（纯函数，单测直测）：被打断的浅结果（闪电/三连击打断预案
+         * 搜索）不得裁决——interrupted 直接拒；完整结果深度允许比基准浅
+         * [COACH_DEPTH_TOLERANCE] 层（深度制逐层收敛的正常波动）。
+         */
+        internal fun coachQualityGate(interrupted: Boolean, lineDepth: Int, baselineDepth: Int): Boolean =
+            !interrupted && lineDepth >= baselineDepth - COACH_DEPTH_TOLERANCE
+
+        /** 平淡句分数门槛（纯函数）：劣化 <0.3 兵才允许说平淡（主面板优势暴跌时静默防打脸） */
+        internal fun coachPlainAllowed(baselineCp: Int, myCp: Int): Boolean =
+            baselineCp - myCp < COACH_PLAIN_SCORE_DROP_CP
     }
 
     /** 供 Activity 绑定调用的接口 */
@@ -128,6 +202,9 @@ class ScreenAssistService : Service() {
         overlayClosed = true
         overlayPanel?.let { p -> runCatching { windowManager?.removeView(p) } }
         overlayPanel = null
+        // 教练窗随会话收尾（见招拆招开关复位：重开会话默认关，与面板同生命周期）
+        coachVisible = false
+        mainHandler.post { removeCoachWindow() }
         paused = true
         // 预判缓存随会话作废（β 保守口径：重连后同一局面重新计算，避免跨会话陈旧命中）
         ponderCache.clear()
@@ -295,6 +372,39 @@ class ScreenAssistService : Service() {
     private class HistoryEntry(val result: RecognitionResult, val redGo: Boolean, val fen: String)
     private val history = ArrayDeque<HistoryEntry>()
 
+    // ==================== 见招拆招教练窗（2026-11-30） ====================
+    // 触发点都在 worker/引擎回调线程，窗口操作经 mainHandler.post 收敛到主线程；
+    // coachVisible/coachDragging/coachOccluded 跨线程读 → @Volatile。
+
+    /** 教练窗开关（悬浮窗"见招拆招"按钮 toggle；会话级不持久化，默认关=零开销） */
+    @Volatile private var coachVisible = false
+    /** 首次棋盘确认后置位：无棋盘时点开按钮不建窗（对齐 Cabinet 详情窗门槛） */
+    @Volatile private var coachAutoShown = false
+    private var coachView: OverlayCoachView? = null
+    private var coachParams: WindowManager.LayoutParams? = null
+    @Volatile private var coachDragging = false
+    @Volatile private var coachOccluded = false
+
+    /** 批评基准（我方视角，仅显式记录：我方回合搜索收敛 / 预判β命中）。
+     *  【雷区】开局库命中回合**清空不读残留**——库路径不发引擎搜索，残留的是
+     *  对方回合预案线（不同局面），拿它当基线会把对方那步的账算到我头上 */
+    private var coachBaselineCp: Int? = null
+    private var coachBaselineMate: Int? = null
+    private var coachBaselineDepth: Int = 0
+    /** 平淡句限频：连续平淡只说一次（真事件=威胁句/批评出现后重置） */
+    private var coachLastPlain = false
+    /** 指导平淡待裁决：对方着法几何平淡 → 等 P2 搜索收敛按分数门槛决定是否出平淡句 */
+    @Volatile private var coachPendingPlain = false
+
+    // ---- 2026-12-01 v2 三合一拆解状态 ----
+    /**
+     * 指导态量化基准：对方走子确认点记录"走前我方视角分数"（上一条搜索线的收敛
+     * 值），对方回合引擎收敛后按同源 sigmoid 换算胜率变化——"对方这步赚了/亏了
+     * 多少"的引擎实测口径（批评线同源温度 350，零新增引擎请求）。开局库命中回合
+     * 清基准同款雷区：无 cp 基准时量化行不出（宁缺毋滥）。
+     */
+    private var coachEffectBaselineCp: Int? = null
+
     /** 引擎强度档位（固定深度，与深度制搜索一致） */
     private val strengthLevels = listOf("快速·深度12" to 12, "标准·深度20" to 20, "强劲·深度24" to 24)
     @Volatile private var strengthIndex = 0
@@ -312,6 +422,8 @@ class ScreenAssistService : Service() {
      */
     @Volatile private var searchModeIsTime = false
 
+    /** 悬浮窗显示大小档（#20，2026-12-13）：主面板/教练窗同步；建窗前从配置读取 */
+    private var overlayScale: OverlayScale = OverlayScale.STANDARD
     private var windowManager: WindowManager? = null
     private var overlayPanel: OverlayPanelView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
@@ -333,6 +445,8 @@ class ScreenAssistService : Service() {
         if (hidx < 0) config.hashMb = hashLevels[0]
         // 变招路数与持久化设置对齐（1-3；1 路算力最全，默认 3 保留候选展示）
         multiPv = config.multiPv
+        // 显示大小档（#20）：窄屏机型首次默认紧凑，由 AssistConfig 智能决策
+        overlayScale = config.overlayScale
         // 空闲预计算（β）开关对齐持久化配置（默认开；连线页设置行热切换）
         precomputeEnabled = config.precomputeEnabled
         // 思考制式与时间档位对齐持久化配置（不在表内取默认 3 秒档并写回）
@@ -593,6 +707,9 @@ class ScreenAssistService : Service() {
         override fun run() {
             // 录屏已释放：不再续期（releaseCapture 的 removeCallbacks 与在途 tick 并发时会重新入队空转）
             if (mediaProjection == null) return
+            // 遮挡黄字重算放守卫外（Cabinet 同款口径）：paused/manualMode/灭屏下也持续
+            // 重算——识别停摆时网格可能刚被更新/清空，黄字若冻结在旧值会"提示行照显示"
+            recomputeOcclusion()
             if (!paused && !manualMode) {
                 val unstable = tracker.unstableStreak > 0
                 // 重放也过识别节拍器：退避期重放是白做一轮完整处理（闸口反正拦下）
@@ -1093,6 +1210,7 @@ class ScreenAssistService : Service() {
         diagLog?.appendEvent("棋盘确认", currentFen)
         postRender()
         scheduleAnalysis()
+        coachOnConfirm()
     }
 
     private fun flatten(p: Array<IntArray>): IntArray {
@@ -1135,6 +1253,11 @@ class ScreenAssistService : Service() {
                 val moves = queryBook(canonical, redGo)
                 if (!moves.isNullOrEmpty()) {
                     bookMoves = moves
+                    // 开局库命中回合无 cp 基准（库路径不发引擎搜索）——显式清空，
+                    // 防批评读到上一回合残留基准把账算错（2026-11-30 红队/完备性审查）
+                    coachBaselineCp = null
+                    coachBaselineMate = null
+                    coachBaselineDepth = 0
                     mainHandler.post { postRender() }
                     return@post
                 }
@@ -1149,14 +1272,20 @@ class ScreenAssistService : Service() {
                     if (hit != null && hit.pv.size >= 2) {
                         val ourPv = hit.pv.drop(1)
                         val best = ourPv.first()
-                        lastAnalysis = AnalysisResult(fen, redGo, best,
-                            listOf(AnalysisLine(1, hit.depth, hit.redScoreCp, hit.mateIn, ourPv)))
-                        // 深算结果直接成熟定着（✓），无需走 SUGGEST_STABLE_MS 等待
-                        searchSettled = true
-                        stableUcci = best
-                        stableSince = System.currentTimeMillis()
-                        precomputeHit = true
-                        diagLog?.appendEvent("预判命中", fen)
+                    lastAnalysis = AnalysisResult(fen, redGo, best,
+                        listOf(AnalysisLine(1, hit.depth, hit.redScoreCp, hit.mateIn, ourPv)))
+                    // 深算结果直接成熟定着（✓），无需走 SUGGEST_STABLE_MS 等待
+                    searchSettled = true
+                    stableUcci = best
+                    stableSince = System.currentTimeMillis()
+                    precomputeHit = true
+                    // 教练批评基准同点记录：预判线分数="对方走预判着后"的评估，换算
+                    // 我方视角即我方回合合法基线（β命中回合批评可用）
+                    coachBaselineCp = (if (mySideIsRed()) hit.redScoreCp else -hit.redScoreCp)
+                        .coerceIn(-COACH_MATE_CLAMP, COACH_MATE_CLAMP)
+                    coachBaselineMate = hit.mateIn?.let { if (mySideIsRed()) it else -it }
+                    coachBaselineDepth = hit.depth
+                    diagLog?.appendEvent("预判命中", fen)
                         mainHandler.post { postRender() }
                         return@post
                     }
@@ -1279,6 +1408,7 @@ class ScreenAssistService : Service() {
             // 状态文案回"识别中"并渲染（成熟度翻转暂定→定着由渲染体现）；
             // setStatus 内部统一走 postRender 管线，重复 postRender 已合并，无双渲染
             setStatus("识别中")
+            coachOnSearchDone(result)
         }
 
         override fun onEngineError(message: String) {
@@ -1310,6 +1440,8 @@ class ScreenAssistService : Service() {
         if (!android.provider.Settings.canDrawOverlays(this)) return null
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val panel = OverlayPanelView(this)
+        // 显示大小档（#20）：子根整体等比缩放，窗口仍 WRAP_CONTENT 自适应
+        panel.contentScale = overlayScale.factor
         val dm = screenMetrics()
         // ⚠ 坐标系：TYPE_APPLICATION_OVERLAY 的 x/y 原点在"内容区"顶部（不含状态栏），
         // 而 screenMetrics() 返回物理整屏（realMetrics）——用物理高度落位会把面板底部
@@ -1317,20 +1449,24 @@ class ScreenAssistService : Service() {
         // dm（物理尺寸）仅用于 config.frameSize 的识别坐标系语义（勿混用）
         val availW = resources.displayMetrics.widthPixels
         val availH = resources.displayMetrics.heightPixels
-        // 面板固定尺寸（对齐 Cabinet 392×197dp 三列契约）：总宽 392dp（6+114+4+171+2+90+6），
-        // 高约 197dp（棋盘 185 主导）。⚠ 注释算式加和是 393，以代码值 dp(392) 为准
-        val panelW = panel.dp(392)
-        val panelH = panel.dp(197)
+        // 面板标准档尺寸（对齐 Cabinet 392dp 三列契约）：总宽 392dp
+        // （6+114+4+171+2+90+6），高约 222dp（2026-11-30 由 197→222dp：左列新增
+        // "见招拆招"行；与 overlay_panel.xml 头注释、OverlayPanelViewRenderTest
+        // 高度断言三处同步不得漂移）。显示大小档在此乘系数，仅用于建窗默认落位/
+        // 钳制——窗口本体 WRAP_CONTENT，真实 frame 由视图测量（含 contentScale）决定。
+        // ⚠ 注释算式加和是 393，以代码值 dp(392) 为准
+        val panelW = (panel.dp(392) * overlayScale.factor).toInt()
+        val panelH = (panel.dp(222) * overlayScale.factor).toInt()
         // 位置恢复：hasOverlayPos=false（从未拖动过）走默认底部中央；true 时按归一化
         // 值恢复（允许负/超 1——贴边停靠会挂进状态栏/导航栏区域，恢复后由钳制归位）
         val savedPos = if (config.hasOverlayPos) config.overlayPos else null
         // 默认位置：屏幕底部中央的空白区（多数象棋 App 棋盘下方有空余区域，
         // 不遮挡棋盘）；持久化位置按旧面板尺寸归一化，面板尺寸变化后可能整体出屏
-        // => 钳回（拖动/落位共用 OverlayPanelView.clampX/Y 同一口径：垂直允许
-        // 贴边下探，保留 PARK_KEEP_DP 可抓取）
+        // => 钳回（拖动/落位共用 OverlayPanelView.clampX/Y 同一口径：四向均允许
+        // 贴边停靠，保留 PARK_KEEP_DP 可抓取）
         val keepPx = panel.dp(OverlayPanelView.PARK_KEEP_DP)
         val x = (if (savedPos == null) (availW - panelW) / 2 else (savedPos.first * availW).toInt())
-            .let { OverlayPanelView.clampX(it, panelW, availW) }
+            .let { OverlayPanelView.clampX(it, panelW, availW, keepPx) }
         val y = (if (savedPos == null) availH - panelH else (savedPos.second * availH).toInt())
             .let { OverlayPanelView.clampY(it, panelH, availH, keepPx) }
         val params = WindowManager.LayoutParams(
@@ -1396,43 +1532,75 @@ class ScreenAssistService : Service() {
 
     /**
      * 遮挡几何重算（worker 线程）：沿变化才 postRender（渲染事件驱动，无 TTL 无计时器）。
-     * 调用点：onImageAvailable 入口（每真实帧）、拖动结束（松手即刷新）。
+     * 调用点：onImageAvailable 入口（每真实帧）、frameTick（每 700ms 兜底——合成器
+     * 停帧后 ImageReader 不再回调，网格由 tick 重放路径更新时本函数是唯一刷新通道，
+     * 缺它则黄字冻结在旧值；2026-11-20 误报轮补齐）、拖动结束（松手即刷新）。
      */
     private fun recomputeOcclusion() {
         val occ = !userDragging && overlayIntersectsBoard()
-        if (occ != panelOccluded) {
+        val cocc = !coachDragging && coachIntersectsBoard()
+        if (occ != panelOccluded || cocc != coachOccluded) {
             panelOccluded = occ
-            Log.i(TAG, "board occlusion: panel=$occ")
+            coachOccluded = cocc
+            Log.i(TAG, "board occlusion: panel=$occ coach=$cocc")
             postRender()
         }
     }
 
-    /** 切换悬浮窗主题（连线页"悬浮窗主题"按钮循环调用）：持久化 + 已建面板即时换肤 */
+    /** 切换悬浮窗主题（连线页"悬浮窗主题"按钮循环调用）：持久化 + 已建面板/教练窗即时换肤 */
     fun applyOverlayTheme(theme: OverlayTheme) {
         config.overlayTheme = theme.key
         overlayPanel?.applyTheme(theme)
+        coachView?.applyTheme(theme)
     }
 
-    /** 悬浮窗面板矩形与已定位棋盘矩形是否重叠（重叠时抓帧前才需短暂隐藏面板） */
+    /**
+     * 切换悬浮窗显示大小档（连线页"悬浮窗大小"按钮循环调用）：持久化 + 已建
+     * 主面板/教练窗即时等比缩放。#20 修正：窗口仍 WRAP_CONTENT，两窗测量上报
+     * 缩放后尺寸、frame 自动收缩；这里按新档位的估算尺寸重钳位置，遮挡判定由
+     * 后续帧/tick 按实测宽高自愈。
+     */
+    fun applyOverlayScale(scale: OverlayScale) {
+        config.overlayScale = scale
+        overlayScale = scale
+        val wm = windowManager ?: return
+        val availW = resources.displayMetrics.widthPixels
+        val availH = resources.displayMetrics.heightPixels
+        overlayPanel?.let { panel ->
+            panel.contentScale = scale.factor
+            val p = overlayParams ?: return@let
+            val keepPx = panel.dp(OverlayPanelView.PARK_KEEP_DP)
+            val w = (panel.dp(392) * scale.factor).toInt()
+            val h = (panel.dp(222) * scale.factor).toInt()
+            p.x = OverlayPanelView.clampX(p.x, w, availW, keepPx)
+            p.y = OverlayPanelView.clampY(p.y, h, availH, keepPx)
+            wm.updateViewLayout(panel, p)
+        }
+        coachView?.let { view ->
+            view.contentScale = scale.factor
+            val p = coachParams ?: return@let
+            val keepPx = view.dp(OverlayPanelView.PARK_KEEP_DP)
+            val w = (view.dp(360) * scale.factor).toInt()
+            val h = (view.dp(150) * scale.factor).toInt()
+            p.x = OverlayPanelView.clampX(p.x, w, availW, keepPx)
+            p.y = OverlayPanelView.clampY(p.y, h, availH, keepPx)
+            wm.updateViewLayout(view, p)
+        }
+        workerHandler.post { recomputeOcclusion() }
+    }
+
+    /** 悬浮窗面板是否"明显压在棋盘上"（相交面积/面板面积 ≥1/4 才算挡，见
+     *  BoardGrid.panelOccludesBoard 口径注释——任意相交旧判据的擦边误报已根治） */
     private fun overlayIntersectsBoard(): Boolean {
         val panel = overlayPanel ?: return false
-        val grid = sessionGrid ?: return false
         val params = overlayParams ?: return false
-        if (panel.width <= 0 || panel.height <= 0) return false
         val (fw, fh) = config.frameSize
-        if (fw <= 0 || fh <= 0) return false
-        val bx0 = grid.nx0 * fw
-        val by0 = grid.ny0 * fh
-        val bx1 = grid.nx1 * fw
-        val by1 = grid.ny1 * fh
-        val px0 = params.x
-        val py0 = params.y
-        val px1 = px0 + panel.width
-        val py1 = py0 + panel.height
-        return px0 < bx1 && px1 > bx0 && py0 < by1 && py1 > by0
+        return BoardGrid.panelOccludesBoard(
+            params.x, params.y, panel.width, panel.height, sessionGrid, fw, fh,
+        )
     }
 
-    /** 切换候选着法（变招按钮/点迷你棋盘/库命中态双击的共用入口） */
+    /** 切换候选着法（变招按钮/点迷你棋盘/库命中态三连击的共用入口） */
     private fun cycleCandidate() {
         val n = maxOf(bookMoves?.size ?: 0, lastAnalysis?.lines?.size ?: 0)
         if (n > 0) {
@@ -1442,10 +1610,11 @@ class ScreenAssistService : Service() {
     }
 
     /**
-     * 双击小棋盘（3s 内两下）= 单次三变解析：临时 MultiPV=3 重搜当前局面，常规
-     * 变招档不变，下一局面自动回落（引擎侧单次多路槽按 FEN 配对消费一次）。
-     * 开局库命中时渲染优先展示库内候选、引擎三变不可见——tap2 落回候选切换，
-     * 保持每次点击都有响应。
+     * 三连击小棋盘（0.7s 内连点三下；2026-11-16 改三连击与"三变"语义一致，
+     * 2026-11-20 再收紧 1s→0.7s 防裹进慢速切候选节奏）= 单次三变解析：临时
+     * MultiPV=3 重搜当前局面，常规变招档不变，下一局面自动回落（引擎侧单次
+     * 多路槽按 FEN 配对消费一次）。开局库命中时渲染优先展示
+     * 库内候选、引擎三变不可见——落回候选切换，保持每次点击都有响应。
      */
     private fun onTripleTap() {
         if (paused || manualMode) return
@@ -1457,7 +1626,7 @@ class ScreenAssistService : Service() {
         }
         selectedCandidate = 0
         analysisEngine?.requestOneShotPv(fen, 3)
-        diagLog?.appendEvent("档位", "双击三变：临时 MultiPV=3 重搜当前局面")
+        diagLog?.appendEvent("档位", "三连击三变：临时 MultiPV=3 重搜当前局面")
         setStatus("临时三变解析…")
     }
 
@@ -1465,6 +1634,7 @@ class ScreenAssistService : Service() {
         when (action) {
             OverlayAction.PAUSE -> {
                 paused = !paused
+                if (paused) coachReset() // 停止指导=教练窗同步静默（三态协议：paused→清空）
                 setStatus(if (paused) "已停止指导\n点『继续』恢复" else "继续指导")
             }
             OverlayAction.CLOSE -> {
@@ -1480,6 +1650,7 @@ class ScreenAssistService : Service() {
                 // 而实际轮到我方），一键翻转并按新轮次重建 FEN、重新查库/启动引擎
                 tracker.redGo = !tracker.redGo
                 resetSuggestionState()
+                coachReset() // 轮次翻转：旧基准与解读按错误归属作废
                 val canonical = currentCanonical
                 if (canonical != null) {
                     currentFen = AssistBoard.toFen(canonical, tracker.redGo)
@@ -1503,14 +1674,376 @@ class ScreenAssistService : Service() {
             }
             OverlayAction.CYCLE_MULTIPV -> cycleMultiPv()
             OverlayAction.FLASH_STOP -> {
-                // 闪电出着：引擎思考中打断并立即采纳当前最优；空闲/新局面排队中为 no-op，
+                // 闪电出着：打断当前搜索立即采纳最优；空闲/新局面排队中为 no-op，
                 // 按实际结果提示（无脑提示"已出着"会误导用户等待一个不会来的 bestmove）
                 val flashed = analysisEngine?.flashStop() == true
                 setStatus(if (flashed) "闪电出着：已打断搜索，采纳当前最优"
                 else "闪电出着：当前没有思考中的搜索")
             }
+            OverlayAction.TOGGLE_COACH -> {
+                // 见招拆招开关：会话级不持久化（重开会话默认关）；关闭态零开销
+                //（两处触发点 early-return，主面板行为零变化）。无棋盘时开窗被
+                // coachAutoShown 门槛挡住（窗口 hidden 直到首次棋盘确认）
+                coachVisible = !coachVisible
+                diagLog?.appendEvent("教练窗", if (coachVisible) "开启" else "关闭")
+                if (coachVisible) {
+                    coachAutoShown = true
+                    mainHandler.post { ensureCoachWindow() }
+                } else {
+                    mainHandler.post { removeCoachWindow() }
+                }
+                postRender()
+            }
         }
     }
+
+    // ==================== 见招拆招教练窗（窗口与触发，2026-11-30） ====================
+
+    /**
+     * 指导触发（worker 线程，onBoardConfirmed 尾部）：对方每次走后解读。
+     * 闸门链（任一不过按需清窗，防幻影/新局陈旧叙事）：
+     * ①开关+会话健康 → ②识别健康（recMissStreak/unstableStreak 与主面板建议行
+     * 同款——不健康期不出声，防对幻影着法输出指导）→ ③movedSide==对方 →
+     * ④canonical diff 恰 2 格（一起点清空+一落点对方子；不满足=换局/摆子/误读，
+     * 清窗）→ ⑤Rule.isValidMove 合法性（幽灵局面的两格变色不叙述）。
+     *
+     * 通过 → 2026-12-01 v2 三合一拆解确认点组装：
+     * - 主句：ThreatNarrative.interpretOpponentMove（v2 扩源：威胁六分支 ∪ 十形
+     *   差量 ∪ 肋车）句首拼对方着法中文名；**主句为 null 不再直接静默**——继续
+     *   悬挂因果/平淡裁决（放宽白名单拍板：有实质内容就说）；
+     * - 悬挂因果行（受控因果唯一豁免，J-X2 唯一 PASS 归因句）：主句为 null 且
+     *   走后我方存在被瞄准且无根的子 → "这步盯上了你的{子}（无根）"，量化行
+     *   同步胜率口径兜底；
+     * - 量化基准：记录走前我方视角分数（lastAnalysis 的我方回合收敛线）供
+     *   P2 收敛点算胜率变化——开局库命中回合无基准则量化行不出。
+     */
+    private fun coachOnConfirm() {
+        if (!coachVisible || overlayClosed || paused || manualMode) return
+        val myRed = mySideIsRed()
+        // ② 识别健康闸门（与 renderOverlay 建议行 recHealthy 同口径）
+        if (recMissStreak != 0 || tracker.unstableStreak >= 5) return
+        // ③ 走子方判定：history 已含本条确认，上一条=倒数第二
+        val prev = if (history.size >= 2) history[history.size - 2] else run {
+            coachReset(); return
+        }
+        val confirmed = tracker.confirmed ?: run { coachReset(); return }
+        val mySideInt = if (myRed) 1 else 0
+        when (AssistBoard.movedSide(prev.result.canonical, confirmed.canonical)) {
+            mySideInt -> { coachPendingPlain = false; return } // 我方走：保留指导内容，批评由 P2 收敛点接手
+            null -> { coachReset(); return } // 走子方歧义（摆子/双色变化）：保守清窗
+        }
+        // ④ 恰 2 格 diff 还原对方着法（吃子情形：起点清空+落点变成对方子，同 2 格）
+        var fromPair: Pair<Int, Int>? = null
+        var toPair: Pair<Int, Int>? = null
+        var twoSquare = true
+        run outer@{
+            for (y in 0..9) for (x in 0..8) {
+                val o = prev.result.canonical[y][x]
+                val n = confirmed.canonical[y][x]
+                if (o == n) continue
+                if (o != Piece.EMPTY && n == Piece.EMPTY && fromPair == null) { fromPair = x to y; continue }
+                if (n != Piece.EMPTY && toPair == null) { toPair = x to y; continue }
+                twoSquare = false
+                return@outer
+            }
+        }
+        if (!twoSquare) { coachReset(); return }
+        // 局部提取破除闭包捕获（Kotlin 对捕获变量不做 smart cast）
+        val from = fromPair ?: run { coachReset(); return }
+        val to = toPair ?: run { coachReset(); return }
+        // ⑤ 合法性校验（gamelogic Rule）：幽灵局面的两格变色不叙述
+        val beforeBoard = Board().apply { restoreFromFEN(prev.fen) }
+        val legal = try {
+            val mv = Move(Position(from.first, from.second), Position(to.first, to.second), beforeBoard)
+            Rule.isValidMove(mv, beforeBoard)
+        } catch (t: Throwable) {
+            Log.w(TAG, "coach move validation error", t); false
+        }
+        if (!legal) { coachReset(); return }
+        val ucci = "${'a' + from.first}${9 - from.second}${'a' + to.first}${9 - to.second}"
+        val afterBoard = Board().apply { restoreFromFEN(currentFen) }
+        // 量化基准在 P1 我方回合收敛点预存（coachEffectBaselineCp，见
+        // coachOnSearchDone 我方分支）；开局库命中回合被显式清空=无基准，
+        // P2 收敛点量化行自动退化为纯应着行（宁缺毋滥，防拿错局面算账）
+        val note = ThreatNarrative.interpretOpponentMove(beforeBoard, afterBoard, ucci, myRed)
+        coachLastPlain = false
+        coachPendingPlain = false
+        val moveName = describeSafe(prev.fen, ucci)
+        if (note != null) {
+            // 句式（2026-11-30 拍板）：句首着法名前缀，解读去主语防重复——
+            // "对方：炮8平5，摆出空头炮" / "对方：车8平5，吃掉了你的车"
+            updateCoachWindow(CoachModel("对方：$moveName，${note.removePrefix("对方")}", coachGuidanceTone(note)))
+            return
+        }
+        // 主句 null（平淡着法）→ 悬挂因果行裁决（受控因果唯一豁免：走后我方存在
+        // 无根子=J-X2 悬挂判据兜底的因果句"这步盯上了你的X（无根）"——判据兜底
+        // 才用因果，否则退平淡三联门槛）
+        val hangName = findMyHangingPieceName(afterBoard, myRed)
+        if (hangName != null) {
+            updateCoachWindow(CoachModel(
+                "对方：$moveName，这步盯上了你的$hangName（无根）", QiTone.WARN,
+            ))
+            return
+        }
+        // 悬挂也没有 → 平淡待裁决（确认点不出声，等 P2 收敛按分数门槛+限频）
+        coachPendingPlain = true
+    }
+
+    /**
+     * 走后我方无根子检索（悬挂因果行的判据兜底，J-X2 口径快照单点版）：返回
+     * 第一颗"被对方伪攻击且无己方伪防守"的我方子名称（车/炮/马高价值优先）；
+     * 将/士/象/兵不在悬挂叙事内（M8 口径+防噪声——小子被瞄准属常态不占主句）。
+     * 无命中返回 null。与 ThreatNarrative.isTargetHanging 同源几何（复制同款
+     * 遍历，概念层私有函数不外泄）。
+     */
+    private fun findMyHangingPieceName(after: Board, myRed: Boolean): String? {
+        val notable = setOf(
+            if (myRed) Piece.WJU else Piece.BJU,
+            if (myRed) Piece.WPAO else Piece.BPAO,
+            if (myRed) Piece.WMA else Piece.BMA,
+        )
+        for (y in 0..9) for (x in 0..8) {
+            val p = after.getPieceByPosition(x, y)
+            if (!Piece.isValid(p) || Piece.isRed(p) != myRed || p !in notable) continue
+            var attackedByEnemy = false
+            var defendedByOwn = false
+            for (yy in 0..9) for (xx in 0..8) {
+                val q = after.getPieceByPosition(xx, yy)
+                if (!Piece.isValid(q)) continue
+                val red = Piece.isRed(q)
+                for (t in ConceptRules.pseudoAttackSquares(after, xx, yy)) {
+                    if (t.x == x && t.y == y) {
+                        if (red != myRed) attackedByEnemy = true else defendedByOwn = true
+                    }
+                }
+            }
+            if (attackedByEnemy && !defendedByOwn) {
+                return Piece.pieceNameMap[p]?.toString() ?: ""
+            }
+        }
+        return null
+    }
+
+    /** 指导句档位：真威胁红 / 炮瞄宽慰琥珀（词汇=威胁句白名单，语义分档仅配色） */
+    private fun coachGuidanceTone(note: String): QiTone =
+        if (note.contains("只是瞄准")) QiTone.WARN else QiTone.BAD
+
+    /**
+     * 批评/平淡裁决（引擎回调线程，onSearchDone 尾部，fen==currentFen 守卫已过）：
+     * - 我方回合收敛 = 批评基准记录（常规搜索点；预判β命中点另记）；
+     * - 对方回合收敛（P2=我方刚走完）= 四重闸门后批评，或平淡句分数裁决。
+     */
+    private fun coachOnSearchDone(result: AnalysisResult) {
+        if (!coachVisible || overlayClosed || paused || manualMode) return
+        // 困毙/无着可走（引擎合法返回 (none)）：对局已尽，教练清窗静默
+        if (result.bestUcci == "(none)") { coachReset(); return }
+        val myRed = mySideIsRed()
+        val myTurn = tracker.redGo == myRed
+        val line = result.bestLine ?: return
+        val myCp = if (myRed) line.redScoreCp else -line.redScoreCp
+        val myMate = line.mateIn?.let { if (myRed) it else -it }
+        if (myTurn) {
+            // 基准记录（仅完整收敛的常规搜索；开局库回合不走此处→批评跳过）。
+            // v2：同一读数兼作指导态量化基准（对方着后胜率变化的"走前"锚点）
+            coachBaselineCp = myCp.coerceIn(-COACH_MATE_CLAMP, COACH_MATE_CLAMP)
+            coachBaselineMate = myMate
+            coachBaselineDepth = line.depth
+            coachEffectBaselineCp = coachBaselineCp
+            return
+        }
+        // ---- 对方回合收敛（P2=我方刚走完；对方着法已在确认点解读）----
+        // v2 三合一之二/之三：效果量化行（胜率 X%→Y%）+ 应着行（建议 {top-1}）
+        // ——与主面板绿箭头同源同值（同一 lastAnalysis.bestLine），非新增预告。
+        // 应着名=bestLine PV 首手（与主面板建议行同源口径；bestUcci 恒非 null）：
+        // describeSafe 容错解析失败原样返回
+        val suggestName = describeSafe(currentFen, line.pv.firstOrNull() ?: result.bestUcci ?: "")
+        val myWr = coachWinRateOf(myCp.toDouble())
+        val effectBase = coachEffectBaselineCp
+        val effectText: String?
+        if (effectBase == null) {
+            // 无走前基准（引擎冷启动/开局库命中回合）：量化行退化为纯应着行
+            effectText = "建议 $suggestName"
+        } else {
+            val wrBefore = coachWinRateOf(effectBase.toDouble())
+            val d = ((myWr - wrBefore) * 100).toInt() // 百分点差（正=我方赚）
+            effectText = when {
+                d >= 2 -> "对方这步有失，胜率 ${fmtWr(wrBefore)}%→${fmtWr(myWr)}%；建议 $suggestName"
+                d <= -2 -> "对方这步见效，胜率 ${fmtWr(wrBefore)}%→${fmtWr(myWr)}%；建议 $suggestName"
+                else -> "局面持平，胜率 ${fmtWr(myWr)}%；建议 $suggestName"
+            }
+        }
+        if (coachPendingPlain) {
+            coachPendingPlain = false
+            // 平淡三联门槛（v2 重排）：确认点已判"无概念句+无悬挂"，此处只查
+            // 分数门槛（劣化 ≥0.3 兵→主面板优势已暴跌，平淡句防打脸静默）+限频。
+            // 门槛通过 → 平淡句出窗（量化行带应着，信息量不再为零）
+            if (!coachLastPlain && Companion.coachPlainAllowed(
+                    effectBase ?: myCp, myCp,
+                )
+            ) {
+                coachLastPlain = true
+                updateCoachWindow(CoachModel("对方这步没有直接威胁", QiTone.NONE, effectText))
+                return
+            }
+            // 门槛不过：静默保留指导内容（不覆盖）
+            return
+        }
+        // ---- 批评线（口径不动：80cp 曲线+质量闸门+mate 四分支）----
+        val baselineCp = coachBaselineCp ?: return // 无基准（开局库命中回合）：跳过批评
+        if (!Companion.coachQualityGate(result.interrupted, line.depth, coachBaselineDepth)) return
+        val bad = coachIsBadMove(baselineCp, coachBaselineMate, myCp, myMate)
+        if (bad) {
+            // 批评（2026-11-30 拍板）：徽章式损失（学习模式纠正态"欠佳"同词）+
+            // 量化行（v2：胜率变化，"为什么"的引擎实测口径）+威胁预告行。
+            val lossCp = (baselineCp - myCp).coerceAtLeast(0)
+            val afterBoard = Board().apply { restoreFromFEN(currentFen) }
+            val threat = ThreatNarrative.threat(
+                afterBoard, line.pv, myRed, subject = ThreatNarrative.SUBJECT_OPPONENT,
+            )
+            val wrBase = coachWinRateOf(baselineCp.toDouble())
+            coachLastPlain = false
+            coachPendingPlain = false
+            updateCoachWindow(
+                CoachModel(
+                    "欠佳 ${"%.2f".format(lossCp / 100.0)}", QiTone.WARN,
+                    "胜率 ${fmtWr(wrBase)}%→${fmtWr(myWr)}%",
+                    threat,
+                )
+            )
+        }
+    }
+
+    /** 胜率显示格式（v2 量化行）：[0,1]→整数百分数四舍五入 */
+    private fun fmtWr(wr: Double): Int = (wr * 100).let { Math.round(it).toInt() }.coerceIn(0, 100)
+
+    /**
+     * 批评判定：委托伴生对象纯函数 [Companion.coachIsBadMove]（口径与四分支
+     * 说明见彼处；单测直测纯函数）。
+     */
+    private fun coachIsBadMove(
+        baselineCp: Int, baselineMate: Int?, ourCp: Int, ourMate: Int?,
+    ): Boolean = Companion.coachIsBadMove(baselineCp, baselineMate, ourCp, ourMate)
+
+    /** 见招拆招状态清理（undo/手动/更新轮次/换局/困毙/终止）：基准作废+窗内容清占位 */
+    private fun coachReset() {
+        coachBaselineCp = null
+        coachBaselineMate = null
+        coachBaselineDepth = 0
+        coachEffectBaselineCp = null
+        coachLastPlain = false
+        coachPendingPlain = false
+        if (coachVisible) updateCoachWindow(null)
+    }
+
+    /** 创建教练窗（主线程，对齐 Cabinet ensureDetailWindow 机制）；已存在则直接复用 */
+    private fun ensureCoachWindow(): OverlayCoachView? {
+        if (overlayClosed) return null
+        if (!android.provider.Settings.canDrawOverlays(this)) return null
+        coachView?.let { return it }
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val view = OverlayCoachView(this)
+        // 显示大小档（#20）：与主面板同步等比缩放
+        view.contentScale = overlayScale.factor
+        val availW = resources.displayMetrics.widthPixels
+        val availH = resources.displayMetrics.heightPixels
+        // 窗口估算值（仅默认落位/钳制用，窗口本体 WRAP_CONTENT）：宽 = 锚定行
+        // 332dp + 根 padding 28dp；高 = 三行结构堆叠（行1≤2 行 14sp + 行2/行3 各
+        // ≤2 行 12sp + padding，三行全出自然高度约 150dp——2026-12-01 v2 两行→
+        // 三行）。⚠ 与 overlay_coach.xml 尺寸契约注释同步，两处不得漂移
+        val w = (view.dp(360) * overlayScale.factor).toInt()
+        val h = (view.dp(150) * overlayScale.factor).toInt()
+        val (nx, ny) = config.coachPos
+        // 是否保存过位置：坐标允许为负（左侧贴边停靠），不能再用 nx<0 哨兵判断
+        // （2026-12-13 与主面板 hasOverlayPos 同口径修复）
+        val hasCoachPos = config.hasCoachPos
+        // 默认落位（用户从未拖过）：主面板正下方 8dp，放不下回退主面板正上方，
+        // 都不行退回屏中 3/5（坐标系口径同 ensureOverlay：x/y 原点=内容区顶部）
+        var defX = (availW - w) / 2
+        var defY = (availH * 3) / 5
+        val panelP = overlayParams
+        if (!hasCoachPos && panelP != null) {
+            val panelH = overlayPanel?.height ?: 0
+            defX = panelP.x + ((overlayPanel?.width ?: w) - w) / 2
+            val belowY = panelP.y + panelH + 8
+            defY = if (belowY + h <= availH) belowY else max(0, panelP.y - h - 8)
+        }
+        val keepPx = view.dp(OverlayPanelView.PARK_KEEP_DP)
+        val x = (if (hasCoachPos) (nx * availW).toInt() else defX)
+            .let { OverlayPanelView.clampX(it, w, availW, keepPx) }
+        val y = (if (hasCoachPos) (ny * availH).toInt() else defY)
+            .let { OverlayPanelView.clampY(it, h, availH, keepPx) }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // flags 逐字同主面板：FLAG_SECURE 漏带=教练窗入镜被识别管线当棋子，
+            // 复发"识别吃到悬浮窗残缺画面"的死循环（主面板历史雷区，勿省）
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_SECURE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+        view.applyTheme(OverlayTheme.fromKey(config.overlayTheme))
+        view.setDragHandle(p, wm) {
+            val d = resources.displayMetrics
+            config.hasCoachPos = true
+            config.coachPos = p.x.toFloat() / d.widthPixels to p.y.toFloat() / d.heightPixels
+        }
+        // 拖动教练窗期间同样抑制识别管线取帧（窗口在移动，帧内位置不稳定）
+        view.onDragStateChange = { dragging ->
+            coachDragging = dragging
+            if (!dragging) workerHandler.post { recomputeOcclusion() }
+        }
+        wm.addView(view, p)
+        // 与主面板同款入场动效（150ms 淡入 + 微缩放）
+        view.alpha = 0f
+        view.scaleX = 1.02f
+        view.scaleY = 1.02f
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150).start()
+        // attach 后再应用一次主题：attach 前设置的背景/文字色在部分悬浮窗路径上
+        // 不生效（主面板同款踩坑），attach 后设置才可靠
+        view.post { view.applyTheme(OverlayTheme.fromKey(config.overlayTheme)) }
+        coachParams = p
+        coachView = view
+        // 教练窗入屏可能新增遮挡：即时重算，不等下一 tick
+        workerHandler.post { recomputeOcclusion() }
+        return view
+    }
+
+    /** 隐藏教练窗（保留实例引用置空以便再次显示时重建，同主面板收尾口径） */
+    private fun removeCoachWindow() {
+        coachView?.let { v -> runCatching { windowManager?.removeView(v) } }
+        coachView = null
+        coachParams = null
+        // 教练窗出屏可能解除遮挡：即时重算，不等下一 tick
+        workerHandler.post { recomputeOcclusion() }
+    }
+
+    /** 教练窗内容更新（worker/引擎回调线程调用，窗口操作收敛主线程）；
+     *  model=null = 清为占位（三态协议的"空"态） */
+    private fun updateCoachWindow(model: CoachModel?) {
+        if (!coachVisible || overlayClosed || !coachAutoShown) return
+        mainHandler.post {
+            val v = ensureCoachWindow() ?: return@post
+            v.render(model ?: CoachModel("—"))
+        }
+    }
+
+    /** 教练窗是否压住已定位棋盘（BoardGrid.panelOccludesBoard 同口径 ≥1/4 面积） */
+    private fun coachIntersectsBoard(): Boolean {
+        val v = coachView ?: return false
+        val p = coachParams ?: return false
+        val (fw, fh) = config.frameSize
+        return BoardGrid.panelOccludesBoard(
+            p.x, p.y, v.width, v.height, sessionGrid, fw, fh,
+        )
+    }
+
+    private fun OverlayCoachView.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     /**
      * 悔棋：回退到上一个已确认局面并重新分析（上一手之前的建议）。
@@ -1534,6 +2067,7 @@ class ScreenAssistService : Service() {
         // 暂停实时同步：否则屏幕上的当前局面会在下一帧覆盖悔棋结果
         // （手动模式下帧识别本就被 manualMode 拦截，退出后无需再点"继续"）
         if (!manualMode) paused = true
+        coachReset() // 悔棋回退历史局面：教练基准与内容随动作作废（防张冠李戴）
         postRender()
         scheduleAnalysis()
         setStatus("已悔棋一步\n点『继续』恢复")
@@ -1548,6 +2082,7 @@ class ScreenAssistService : Service() {
         manualMode = !manualMode
         manualSelected = null
         if (manualMode) {
+            coachReset() // 手动编辑局面：教练基准与内容随识别让位而作废
             if (currentCanonical == null) {
                 val start = AssistBoard.canonicalStart()
                 currentCanonical = start
@@ -1937,7 +2472,12 @@ class ScreenAssistService : Service() {
         panel.render(OverlayModel(
             stateText = stateText,
             stateKind = stateKind,
-            occludedText = if (panelOccluded) "挡住棋盘，建议移开" else null,
+            // 遮挡黄字按责任窗细分（panel/coach 独立判定，聚合判据在 recomputeOcclusion）
+            occludedText = when {
+                panelOccluded -> "挡住棋盘，建议移开"
+                coachOccluded -> "拆招窗挡住棋盘，建议移开"
+                else -> null
+            },
             headlineText = headline,
             advantageText = advantageText,
             advantageTone = advantageTone,
@@ -1960,6 +2500,7 @@ class ScreenAssistService : Service() {
             hashText = hashLevels[hashIndex].toString(),
             engineText = if (engineName == ENGINE_ONNX) "ONNX" else "YOLO",
             multiPv = multiPv,
+            coachActive = coachVisible,
         ))
     }
 
@@ -1986,6 +2527,12 @@ class ScreenAssistService : Service() {
         // postRender）存在竞态，renderOverlay 见 overlayClosed=false 会重新 addView+重发
         // 通知——服务已死窗口却挂在屏上。置位后 renderOverlay 直接放弃渲染。
         overlayClosed = true
+        // 教练窗随服务销毁移除（主线程收尾在 removeCallbacks 之前完成——窗口操作
+        // 必须 UI 线程，与主面板"幽灵窗口守卫"同款时序）
+        coachVisible = false
+        coachView?.let { v -> runCatching { windowManager?.removeView(v) } }
+        coachView = null
+        coachParams = null
         releaseCapture()
         // 先清主线程在途回调（渲染/节流补绘）：否则残留的 renderOverlay 可能重新 addView
         mainHandler.removeCallbacksAndMessages(null)

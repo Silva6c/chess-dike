@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有构建脚本；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,11 +65,11 @@ android {
         applicationId = "com.xqdk.chess"
         minSdk = 26
         targetSdk = 33
-        // versionCode 地板 43（2026-10-29 稳定版压平拍板）：公开仓压成「已有 23 笔 +
-        // 单笔稳定版」后 git 提交数回落到 24，而本批真机回归包是 vc43——不加地板
-        // 会让装过 vc43 的设备判版本降级、装不上（参照内阁 coerceAtLeast 做法）。
-        // 提交数超过 43 后本行自动失效，只增不减。
-        versionCode = gitCommitCount.coerceAtLeast(43)
+        // versionCode 地板 63（2026-12-13 v3.4.1 压平拍板）：公开仓新一轮压平后 git
+        // 提交数回落到 33，而 v3.4 已发布 vc43、本轮真机回归包到 vc62——地板 43 会
+        // 让装过 vc62 的设备判版本降级、装不上，故抬到 63（last+1）。
+        // 提交数超过 63 后本行自动失效，只增不减；下次压平前按当时 vc 重定地板。
+        versionCode = gitCommitCount.coerceAtLeast(63)
         versionName = gitVersionName
         // 构建日期（yyyyMMdd）：检查更新的版本比较依据——公开仓"稳定版=一笔提交"
         // 会强推压平，versionCode（=提交数）随压平回落、前后不可比，与 cabinet

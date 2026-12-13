@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 悬浮窗窗口2（见招拆招教练窗，2026-11-30；2026-12-01 v2 三合一扩为三行）。
+     尺寸契约：总宽 360dp = 锚定行 332dp + 根 padding 14dp×2；高约 150dp（行1 两行
+     14sp + 行2/行3 各两行 12sp + padding 堆叠，三行全出时的自然高度）——
+     ScreenAssistService.ensureCoachWindow 的 dp(360)/dp(150) 估算值须同步
+     （只影响默认落位与屏内钳制，窗口本体 WRAP_CONTENT）。
+     行1/行2/行3 各 maxLines=2 超长省略——教练窗"精简直达要害"，不滚动不展开。
+     显示大小档（#20，2026-12-13）：尺寸契约不变，由 OverlayCoachView.contentScale
+     对 coach_root 整体等比缩放；服务端预估的 360/150 在创建窗口时乘档位系数。
+     行2=量化行（胜率变化/我方应着/定式统计，muted 弱显）；行3=补充句（威胁预告/
+     悬挂因果句）。真背景层 = coach_root（悬浮窗 root 背景运行期替换不生效，同
+     OverlayPanelView bgLayer 教训）；描边色随内容档位（威胁红/批评琥珀/平淡常规描边）
+     由视图 render 管理，XML 兜底背景与文字色仅首帧可见 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/coach_root"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/overlay_bg"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:paddingLeft="14dp"
+    android:paddingTop="8dp"
+    android:paddingRight="14dp"
+    android:paddingBottom="8dp">
+
+    <!-- 行1 主句：对方着法概念回述 / 批评徽章（14sp bold，档位色 render 覆盖） -->
+    <TextView
+        android:id="@+id/coach_line1"
+        android:layout_width="332dp"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:text="—"
+        android:textColor="@color/qi_ivory"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <!-- 行2 量化行：胜率变化 / 我方应着 / 定式统计（12sp，muted 弱显，无则 GONE） -->
+    <TextView
+        android:id="@+id/coach_line2"
+        android:layout_width="332dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="@color/qi_ivory"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 行3 补充句：批评威胁预告 / 悬挂因果句（12sp，无则 GONE） -->
+    <TextView
+        android:id="@+id/coach_line3"
+        android:layout_width="332dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="@color/qi_ivory"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

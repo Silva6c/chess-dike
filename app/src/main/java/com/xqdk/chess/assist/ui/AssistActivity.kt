@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.assist.ui
 
 import android.Manifest
@@ -96,6 +101,7 @@ class AssistActivity : AppCompatActivity() {
             // 为 null 会被静默丢弃，运行中服务与页面显示会不一致（一次取配置三处复用）
             val cfg = com.xqdk.chess.assist.AssistConfig(this@AssistActivity)
             service?.applyOverlayTheme(OverlayTheme.fromKey(cfg.overlayTheme))
+            service?.applyOverlayScale(cfg.overlayScale)
             service?.setRecognizerEngine(cfg.recognizerEngine)
             service?.setSearchMode(cfg.searchMode == "time")
             service?.setPrecomputeEnabled(cfg.precomputeEnabled)
@@ -172,6 +178,22 @@ class AssistActivity : AppCompatActivity() {
             com.xqdk.chess.assist.AssistConfig(this).overlayTheme = next.key
             service?.applyOverlayTheme(next)
             btnOverlayTheme.text = next.label
+        }
+
+        // 悬浮窗显示大小（#20 修正）：标准/紧凑/迷你三档循环，主面板与教练窗同步
+        // 缩放；屏幕宽度 <400dp 的机型由 AssistConfig 首次智能默认"紧凑"。
+        // 同主题行口径：先落盘再通知服务（service 为 null 时下次建窗读配置生效）
+        val btnOverlayScale = findViewById<Button>(R.id.btn_overlay_scale)
+        btnOverlayScale.text = com.xqdk.chess.assist.AssistConfig(this).overlayScale.label
+        btnOverlayScale.setOnClickListener {
+            val scaleCfg = com.xqdk.chess.assist.AssistConfig(this)
+            val cur = scaleCfg.overlayScale
+            val next = OverlayScale.entries[
+                (OverlayScale.entries.indexOf(cur) + 1) % OverlayScale.entries.size
+            ]
+            scaleCfg.overlayScale = next
+            service?.applyOverlayScale(next)
+            btnOverlayScale.text = next.label
         }
 
         btnOverlay.setOnClickListener {

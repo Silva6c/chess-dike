@@ -1,0 +1,17 @@
+象棋迪克 XQDK
+Copyright (C) 2026 Silva6c
+License: GNU General Public License v3.0 (GPL-3.0)
+Source: https://github.com/Silva6c/chess-dike
+
+本软件以 GPL-3.0 发布（许可证全文见仓库根 LICENSE）。依据该许可证，任何再分发
+或衍生作品都必须保留本版权声明、许可证文本以及源码获取渠道；移除或替换本声明
+后重新分发，属于违反 GPL-3.0 的行为。
+
+上游与第三方组件（版权归各自作者所有，详见 THIRD-PARTY-NOTICES.md 与 README
+「鸣谢」）：
+
+- DroidFish（Peter Österlund）与 Pikafish 引擎团队 —— 引擎框架基座与引擎，GPL-3.0；
+- 象棋鱼（zfdang）—— 项目二次开发的同源上游，MIT/GPL-3.0 许可边界见上游仓库；
+- VinXiangQi（Vincentzyx）—— YOLO 棋子检测权重，GPL-3.0；
+- chinese-chess-helper（Shirakawa-Kotone）—— ONNX 两步式识别的工程实现参考；
+- 内阁 Cabinet（Silva6c）—— 识别与悬浮窗机制的姊妹项目，GPL-3.0。

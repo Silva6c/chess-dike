@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.assist
 
 import android.content.Context
@@ -42,6 +47,9 @@ class AnalysisEngine(
         /** UCI 行分词正则（预编译）：pikafish 深搜期每秒上百条 info 行，
          *  split(Regex(...)) 每次现场 Pattern.compile 是纯浪费 */
         private val WS = Regex("\\s+")
+
+        /** UCI Skill Level 引擎默认档（Stockfish 系全力量=20；"实战"档兜底下发值） */
+        const val SKILL_LEVEL_FULL = 20
     }
 
     private val tag = "AnalysisEngine"
@@ -98,6 +106,18 @@ class AnalysisEngine(
     @Volatile private var appliedHash = -1
 
     /**
+     * UCI Skill Level（对手强度档，0-20，学习模式对手降档专用）：null=不下发
+     * 引擎自身默认（Pikafish 默认 20=全力）。可热更新，对下一次搜索生效（两次
+     * 搜索之间 setoption，同 Hash/MultiPV 记账口径）。skill 只影响 bestmove 的
+     * 选择质量（按概率降级选次优），**info 分值不受影响**——学习模式"一次搜索
+     * 两用"下评估读数恒为真实分，拦截口径零影响；bestmove 即弱化后的对手回着。
+     * 连线实例恒 null：首搜会补发一条默认值 setoption（无副作用）。
+     */
+    @Volatile var skillLevel: Int? = null
+    /** Skill Level 下发记账（-1=从未下发哨兵；兜底值=引擎默认全力档） */
+    @Volatile private var appliedSkill: Int? = -1
+
+    /**
      * 变招路数（MultiPV，1-3）：悬浮窗"变招档"按钮热更新。
      * 1 路 = 单变招，全部算力集中于最佳着（最强）；2-3 路给备选候选但摊薄算力。
      * 可热更新，对下一次搜索生效（两次搜索之间下发 setOption，见 searchOnce）。
@@ -106,7 +126,7 @@ class AnalysisEngine(
     @Volatile private var appliedMultiPv = -1
 
     /**
-     * 单次多路槽（悬浮窗双击小棋盘"单次三变"）：与请求 FEN 配对，引擎线程在
+     * 单次多路槽（悬浮窗三连击小棋盘"单次三变"，0.7s 内三下）：与请求 FEN 配对，引擎线程在
      * searchOnce 取局后消费一次，常规 maxPv 全程不动。恢复不放在结果侧——
      * 同局面打断重搜时"旧搜索的 interrupted bestmove"先于三变结果到达，
      * 按 onSearchDone 回写会在错误时刻恢复；槽位 FEN 不符（请求被新局面覆盖）
@@ -132,7 +152,7 @@ class AnalysisEngine(
     }
 
     /**
-     * 单次多路请求（双击三变）：打断/排队机制与 [request] 相同，但下一次（且
+     * 单次多路请求（三连击三变）：打断/排队机制与 [request] 相同，但下一次（且
      * 仅这一次）对 [fen] 的搜索临时以 [pv] 路 MultiPV 运行，常规变招档不变，
      * 后续搜索自动回落。调用线程任意。
      */
@@ -260,6 +280,9 @@ class AnalysisEngine(
         eng.setOption("MultiPV", maxPv)
         appliedHash = hashMb
         appliedMultiPv = maxPv
+        // Skill Level 学习模式实例随首搜记账下发（连线实例恒 null→默认 20 无感）
+        eng.setOption("Skill Level", skillLevel ?: SKILL_LEVEL_FULL)
+        appliedSkill = skillLevel
 
         // 新对局标记 + 就绪握手（显式发送 isready，引擎才会回复 readyok）
         eng.writeLineToEngine("ucinewgame")
@@ -293,7 +316,7 @@ class AnalysisEngine(
             eng.setOption("Hash", hashMb)
             appliedHash = hashMb
         }
-        // 单次多路槽（双击三变）：取局后按 FEN 配对消费一次，FEN 不符 = 意图过期
+        // 单次多路槽（三连击三变）：取局后按 FEN 配对消费一次，FEN 不符 = 意图过期
         // 一并清除回常规档。appliedMultiPv 记账照常——三变后下一次常规搜索
         // maxPv != applied 自动回写（两次搜索之间 setoption，UCI 规范口径不变）
         val effectivePv = synchronized(lock) {
@@ -306,6 +329,12 @@ class AnalysisEngine(
         if (appliedMultiPv != effectivePv) {
             eng.setOption("MultiPV", effectivePv)
             appliedMultiPv = effectivePv
+        }
+        // Skill Level：null 档显式下发引擎默认 20（从降档切回"实战"需覆盖旧值，
+        // UCI 无 unset——首次搜索的默认值下发无副作用，连线实例同）
+        if (appliedSkill != skillLevel) {
+            eng.setOption("Skill Level", skillLevel ?: SKILL_LEVEL_FULL)
+            appliedSkill = skillLevel
         }
         // 走子方视角（红=非 b）整次搜索固定：提前一次算好，不在每条 info 行的
         // 结果构造里重复 split（pikafish 深搜期间每秒几十条 info，高频路径省分配）

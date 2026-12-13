@@ -19,6 +19,16 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.ChineseChess">
+        <!-- 项目身份元数据（版权/源码渠道）：随 APK 资源保留，供审计与合规核验 -->
+        <meta-data
+            android:name="com.xqdk.chess.AUTHOR"
+            android:value="@string/app_author" />
+        <meta-data
+            android:name="com.xqdk.chess.SOURCE_URL"
+            android:value="@string/app_repo_url" />
+        <meta-data
+            android:name="com.xqdk.chess.LICENSE"
+            android:value="@string/app_license" />
         <activity
             android:name=".views.WebviewActivity"
             android:screenOrientation="portrait"

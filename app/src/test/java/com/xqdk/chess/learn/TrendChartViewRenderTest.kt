@@ -61,6 +61,35 @@ class TrendChartViewRenderTest {
         assertTrue(shadowOf(view).wasInvalidated())
     }
 
+    // ==== E4 事件标记层 ====
+
+    @Test
+    fun `事件标记渲染_单点与多点全路径不崩`() {
+        val view = TrendChartView(RuntimeEnvironment.getApplication())
+        view.points = listOf(40)
+        view.eventMarks = listOf(0 to LearnGameController.EVENT_PIECE_LOST)
+        draw(view)
+        view.points = listOf(40, -120, 60)
+        view.eventMarks = listOf(
+            0 to LearnGameController.EVENT_PIECE_LOST,
+            2 to LearnGameController.EVENT_IN_CHECK,
+        )
+        draw(view)
+    }
+
+    /** 回归锁：eventMarks 与 points 同款三段式——调用方直传原地变异的可变列表 */
+    @Test
+    fun `事件标记原位变异后重设必须重绘`() {
+        val view = TrendChartView(RuntimeEnvironment.getApplication())
+        view.points = listOf(30, -80)
+        val live = mutableListOf(0 to LearnGameController.EVENT_PIECE_LOST)
+        view.eventMarks = live
+        shadowOf(view).clearWasInvalidated()
+        live.add(1 to LearnGameController.EVENT_IN_CHECK)
+        view.eventMarks = live
+        assertTrue(shadowOf(view).wasInvalidated())
+    }
+
     /** 绘图准确性锚点（2026-11-10 折线审计）：纵向映射 0→零轴中线、±max→上下
      *  pad 边界、±v 关于中线镜像对称、v 越大 y 越小（优势朝上） */
     @Test

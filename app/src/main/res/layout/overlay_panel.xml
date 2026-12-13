@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 悬浮窗主面板（392×197dp 工程契约，对齐 Cabinet）：
-     左列 = 结构化 HUD（状态行 → 遮挡提醒 → 主状态大字 → 优势 → 细线 → 候选 + 点阵 → 三按钮），
+<!-- 悬浮窗主面板（392×222dp 工程契约，对齐 Cabinet 三列骨架 + 见招拆招行）：
+     左列 = 结构化 HUD（状态行 → 遮挡提醒 → 主状态大字 → 优势 → 细线 → 候选 + 点阵 → 四按钮行），
      中列 = 迷你棋盘（171×185dp，几何与 OverlayChessView 一致），
      右列 = 值芯片（深度/哈希）＋ 动作按钮（更新/停止/关闭）两级分权。
      列宽 114/171/90 与内外距（6+114+2+2+171+2+90+6）不得改动——ScreenAssistService
-     按 392×197dp 计算默认位置与遮挡判定（⚠ 代码注释加和是 393，以代码值 dp(392) 为准）。
+     按 392dp 计算默认位置与遮挡判定（⚠ 代码注释加和是 393，以代码值 dp(392) 为准）。
+     高度 2026-11-30 由 197→222dp：左列底部新增"见招拆招"整宽按钮（渲染实测左列
+     原高已贴齐棋盘 185dp，无余量），同步点=ScreenAssistService dp(222) 估算值与
+     OverlayPanelViewRenderTest 高度断言（610px @440dpi），三处不得漂移。
      面板高度契约：根布局 wrap_content 但所有文本行均钳行数（headline≤2、其余≤1，
-     超长省略号截断）——信息多时面板不得被撑高，高度恒由右列/棋盘决定。
+     超长省略号截断）——信息多时面板不得被撑高，高度恒由左列按钮列/棋盘决定。
+     显示大小档（#20，2026-12-13）：列宽/高度契约不变，由 OverlayPanelView.contentScale
+     对 overlay_root 整体等比缩放；不要直接改列宽实现档位。
      真背景层 = 本根节点 overlay_root（id 对应 bgLayer）：悬浮窗窗口 root（OverlayPanelView）
      自身的 background 运行期替换不生效，换肤一律改这一层 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -51,7 +56,7 @@
         </LinearLayout>
 
         <!-- 遮挡提醒：悬浮窗盖住已定位棋盘时显示（FLAG_SECURE 后不影响识别但挡视线，
-             移开即消失）。独立小行而非挤占状态行；GONE 态不占高，392×197dp 契约不受影响 -->
+             移开即消失）。独立小行而非挤占状态行；GONE 态不占高，392×222dp 契约不受影响 -->
         <TextView
             android:id="@+id/overlay_occluded"
             style="@style/OverlayState"
@@ -156,6 +161,16 @@
                 android:layout_weight="1"
                 android:text="手动" />
         </LinearLayout>
+
+        <!-- 见招拆招（2026-11-30）：开/关文字拆棋教练窗（第二悬浮窗）。
+             整宽 23dp 行（对齐右列按钮高），选中态=琥珀描边+琥珀文字（render 按模型切） -->
+        <TextView
+            android:id="@+id/overlay_btn_coach"
+            style="@style/OverlayAction"
+            android:layout_width="match_parent"
+            android:layout_height="23dp"
+            android:layout_marginTop="2dp"
+            android:text="见招拆招" />
     </LinearLayout>
 
     <com.xqdk.chess.assist.ui.OverlayChessView

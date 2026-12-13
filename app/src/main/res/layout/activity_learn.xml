@@ -57,17 +57,95 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp" />
 
-        <!-- 三解指导文案行（CORRECTION 态显示） -->
-        <TextView
-            android:id="@+id/tv_solutions"
+        <!-- 教练卡（2026-11-20 提示重设计"便当盒"容器）：徽章行（档位词+实测分差）
+             → 主句（威胁句/当时更看好/概念点缀，一眼行）→ 细节行（三解/变着链/走后
+             提示）。卡底由代码按档位换描边色（CoachCardStyle），无内容整卡隐藏 -->
+        <LinearLayout
+            android:id="@+id/coach_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="11sp"
-            android:lineSpacingExtra="2dp"
-            android:textColor="@color/xq_muted"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:padding="12dp"
             android:visibility="gone"
-            tools:ignore="HardcodedText" />
+            tools:ignore="HardcodedText">
+
+            <!-- 徽章行：左"教练"标签 + 右档位徽章（好棋 0.08 / 欠佳 −1.20） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    android:id="@+id/tv_coach_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/xq_muted"
+                    android:text="教练" />
+
+                <TextView
+                    android:id="@+id/tv_coach_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:fontFeatureSettings="tnum"
+                    android:text="" />
+            </LinearLayout>
+
+            <!-- 主句：一眼行（威胁句/当时更看好/概念点缀；null 不显示） -->
+            <TextView
+                android:id="@+id/tv_coach_main"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/xq_ink_text"
+                android:visibility="gone"
+                tools:ignore="HardcodedText" />
+
+            <!-- 三解指导文案行（CORRECTION 态显示，绿箭头配套） -->
+            <TextView
+                android:id="@+id/tv_solutions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/xq_muted"
+                android:visibility="gone"
+                tools:ignore="HardcodedText" />
+
+            <!-- 皮卡鱼变着链（CORRECTION 态显示：引擎应着的中文着法序列，只翻译不发明） -->
+            <TextView
+                android:id="@+id/tv_pv"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/xq_muted"
+                android:visibility="gone"
+                tools:ignore="HardcodedText" />
+
+            <!-- 细节行（CORRECTION 态="走后状态 · 实测分差"并列；对局态=评语次句） -->
+            <TextView
+                android:id="@+id/tv_guide"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/xq_muted"
+                android:visibility="gone"
+                tools:ignore="HardcodedText" />
+        </LinearLayout>
 
         <!-- 走势曲线卡片（step_row_bg：卡片面 + 1dp 描边） -->
         <LinearLayout
@@ -106,7 +184,8 @@
             android:visibility="gone"
             tools:ignore="HardcodedText" />
 
-        <!-- 操作行：开新局 / 悔棋 / 执方切换（线框款，主按钮同源描边） -->
+        <!-- 操作行：新局 / 悔棋 / 执方切换 / 强度档（线框款，主按钮同源描边；
+             主按钮文字"开新局"在四按钮等分下被截断，2026-11-23 真机反馈改两字） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -118,13 +197,13 @@
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/main_btn_outline"
                 android:backgroundTint="@null"
                 android:textSize="13sp"
                 android:textColor="@color/xq_zhu"
                 android:stateListAnimator="@null"
-                android:text="开新局"
+                android:text="新局"
                 tools:ignore="HardcodedText" />
 
             <Button
@@ -132,7 +211,7 @@
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="8dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/main_btn_outline"
                 android:backgroundTint="@null"
                 android:textSize="13sp"
@@ -146,12 +225,26 @@
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/main_btn_outline"
                 android:backgroundTint="@null"
                 android:textSize="13sp"
                 android:textColor="@color/xq_zhu"
                 android:stateListAnimator="@null"
                 android:text="执红"
+                tools:ignore="HardcodedText" />
+
+            <Button
+                android:id="@+id/btn_strength"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:background="@drawable/main_btn_outline"
+                android:backgroundTint="@null"
+                android:textSize="13sp"
+                android:textColor="@color/xq_zhu"
+                android:stateListAnimator="@null"
+                android:text="实战"
                 tools:ignore="HardcodedText" />
         </LinearLayout>
     </LinearLayout>

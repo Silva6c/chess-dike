@@ -13,6 +13,9 @@ interface LearnEngine {
     fun start()
     fun request(fen: String)
     fun requestOneShotPv(fen: String, pv: Int)
+    /** 对手强度档（UCI Skill Level；null=全力实战）。评估分值不受影响（skill 只
+     *  降 bestmove 选择质量），拦截口径零变化；对下一次搜索生效 */
+    fun setSkillLevel(level: Int?)
     fun shutdown()
 }
 
@@ -50,6 +53,10 @@ class PikafishLearnEngine(private val context: Context) : LearnEngine {
 
     override fun requestOneShotPv(fen: String, pv: Int) {
         engine?.requestOneShotPv(fen, pv)
+    }
+
+    override fun setSkillLevel(level: Int?) {
+        engine?.skillLevel = level
     }
 
     override fun shutdown() {

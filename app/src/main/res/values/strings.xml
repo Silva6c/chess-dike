@@ -6,6 +6,12 @@
     <string name="main_help">帮助</string>
     <string name="main_about">关于</string>
 
+    <!-- 项目身份标识（非翻译资源）：关于页/Manifest 元数据共用，勿改 -->
+    <string name="app_author" translatable="false">Silva6c</string>
+    <string name="app_repo_url" translatable="false">https://github.com/Silva6c/chess-dike</string>
+    <string name="app_license" translatable="false">GPL-3.0</string>
+    <string name="about_copyright" translatable="false">Copyright (C) 2026 Silva6c</string>
+
     <string name="engine_terminated">Engine terminated</string>
     <string name="uci_protocol_error">UCI protocol error</string>
     <string name="failed_to_start_engine">Failed to start engine</string>

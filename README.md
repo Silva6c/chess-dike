@@ -107,6 +107,16 @@ GB 级、线程全给、开局库命中秒回，手机只做采集与显示**几
 - [Pikafish](https://github.com/official-pikafish/Pikafish) 引擎团队与
   [DroidFish](https://github.com/peterosterlund2/droidfish)（Peter Österlund）—— 引擎框架基座（GPL-3.0）。
 
+## 版权与许可
+
+- 本项目「象棋迪克 XQDK」：Copyright (C) 2026 Silva6c，以 **GPL-3.0** 发布
+  （许可证全文见 [LICENSE](LICENSE)）。
+- 源码仓库：https://github.com/Silva6c/chess-dike
+- 本项目为 DroidFish 与「象棋鱼」等上游项目的衍生作品，上游与第三方组件的版权
+  归各自作者所有，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 与上方「鸣谢」。
+- 依据 GPL-3.0，重新分发本项目的修改版时，必须保留本项目的版权声明、许可证
+  文本与源码获取方式；移除声明后洗白分发属于违反许可证的行为。
+
 ## 从源码构建
 
 要求：Android Studio（或 Gradle 8.x + JDK 17）+ Android SDK 34 + NDK 25。
@@ -171,6 +181,8 @@ APK 产物名 `XQDK_<日期>_<versionCode>_<变体>-<构建类型>.apk`。
 | 文档 | 内容 |
 |---|---|
 | [DESIGN_BOUNDARIES.md](DESIGN_BOUNDARIES.md) | 客观能力边界：只读输入、输出形态、权限与网络面、红线清单、自行验证方法 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献指南：如何提问、从源码构建、提 PR 与红线清单 |
+| [SECURITY.md](SECURITY.md) | 安全政策：受支持版本、漏洞私密报告渠道与处置流程 |
 | [docs/技术报告.md](docs/技术报告.md) | 架构定稿：识别管线、引擎链路、悬浮窗、测试体系 |
 | [docs/assist-helper.md](docs/assist-helper.md) | 连线功能使用说明与原理 |
 | [docs/README.md](docs/README.md) | 文档地图 |

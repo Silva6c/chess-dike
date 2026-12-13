@@ -346,6 +346,33 @@
                 tools:ignore="HardcodedText" />
         </LinearLayout>
 
+        <!-- 悬浮窗显示大小（#20 修正）：标准/紧凑/迷你三档循环，主面板与教练窗
+             同步等比缩放；宽屏默认标准、窄屏首次默认紧凑（AssistConfig 智能默认） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="悬浮窗大小"
+                android:textColor="@color/xq_ink_text"
+                android:textSize="13sp"
+                tools:ignore="HardcodedText" />
+
+            <Button
+                android:id="@+id/btn_overlay_scale"
+                style="@style/ValueChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="标准"
+                tools:ignore="HardcodedText" />
+        </LinearLayout>
+
         <!-- 性能诊断：识别分段计时日志开关（默认关，开启后 ONNX 重建并输出五段
              耗时到 logcat）。诊断用途，真机排查识别耗时用，平时关闭零开销 -->
         <LinearLayout

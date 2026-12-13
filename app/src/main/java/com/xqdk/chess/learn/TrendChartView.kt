@@ -1,3 +1,8 @@
+/*
+ * 象棋迪克 XQDK — https://github.com/Silva6c/chess-dike
+ * Copyright (C) 2026 Silva6c · SPDX-License-Identifier: GPL-3.0-only
+ * 本文件为象棋迪克自有代码；移除本声明后重新分发属于违反 GPL-3.0 的行为。
+ */
 package com.xqdk.chess.learn
 
 import android.content.Context
@@ -33,6 +38,13 @@ class TrendChartView @JvmOverloads constructor(
         private const val COLOR_LINE = 0xFFA33D32.toInt() // xq_zhu 朱砂
         private const val COLOR_DOT = 0xFF9A5B00.toInt() // xq_amber 琥珀末端点
         private const val COLOR_AXIS = 0x55292D2A.toInt() // 零轴虚线（ink 33%）
+        // 事实级事件点（E4）：丢子=xq_warn 色基（红，与红箭头/负分同源）、
+        // 被将军=xq_amber 琥珀（同末端点）、悬挂出现=青灰（警示系第三色）、
+        // 得子=xq_jade 色基（绿，与丢子红点对称）——本视图惯例色值写死+注释 token
+        private const val COLOR_EVENT_LOSS = 0xFFC62828.toInt() // xq_warn 色基
+        private const val COLOR_EVENT_CHECK = 0xFF9A5B00.toInt() // xq_amber
+        private const val COLOR_EVENT_HANGING = 0xFF4A6B6B.toInt() // 青灰警示
+        private const val COLOR_EVENT_GAIN = 0xFF2E7D32.toInt() // xq_jade 色基
     }
 
     private val density = resources.displayMetrics.density
@@ -48,6 +60,15 @@ class TrendChartView @JvmOverloads constructor(
             field = snapshot; invalidate()
         }
 
+    /** 事实级概念事件标记（E4：下标→controller.EVENT_* 色标，与 points 平行索引）。
+     *  setter 同 points 三段式雷区：先快照再比较（调用方直传原地变异的可变列表） */
+    var eventMarks: List<Pair<Int, Int>> = emptyList()
+        set(value) {
+            val snapshot = value.toList()
+            if (field == snapshot) return
+            field = snapshot; invalidate()
+        }
+
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = COLOR_LINE
@@ -56,6 +77,10 @@ class TrendChartView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_DOT }
+    private val lossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_EVENT_LOSS }
+    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_EVENT_CHECK }
+    private val hangingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_EVENT_HANGING }
+    private val gainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_EVENT_GAIN }
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = COLOR_AXIS
@@ -89,9 +114,25 @@ class TrendChartView @JvmOverloads constructor(
         val maxAbs = maxOf(300f, plot.maxOf { abs(it) })
         val xOf = { i: Int -> plotX(i, plot.size, width, pad) }
         val yOf = { v: Float -> plotY(v, maxAbs, height, pad) }
+        // 事件标记层（E4，最上层）：画在折线/末端点之后；单点路径提前 return 前
+        // 也要画——故封装为闭包双路复用；下标越界（回滚/恢复竞态）防御性跳过
+        val drawEvents = {
+            for ((idx, kind) in eventMarks) {
+                if (idx !in plot.indices) continue
+                val paint = when (kind) {
+                    LearnGameController.EVENT_IN_CHECK -> checkPaint
+                    LearnGameController.EVENT_HANGING -> hangingPaint
+                    LearnGameController.EVENT_GAIN -> gainPaint
+                    else -> lossPaint
+                }
+                canvas.drawCircle(xOf(idx), yOf(plot[idx]), 3.5f * density, paint)
+            }
+            Unit
+        }
 
         if (plot.size == 1) {
             canvas.drawCircle(xOf(0), yOf(plot[0]), 2.5f * density, dotPaint)
+            drawEvents()
             return
         }
         var px = xOf(0)
@@ -104,5 +145,6 @@ class TrendChartView @JvmOverloads constructor(
         }
         // 末端点
         canvas.drawCircle(px, py, 2.5f * density, dotPaint)
+        drawEvents()
     }
 }
