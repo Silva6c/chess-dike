@@ -81,8 +81,11 @@ fun parseReleases(json: String): List<ReleaseInfo> {
 fun isNewer(latestDate: String, buildDate: String): Boolean = latestDate > buildDate
 
 /**
- * 检查更新（连线页手动按钮，设计移植自 Cabinet internal/update）：
- * **不主动检查**——无启动自检、无后台轮询，用户点"检查更新"才发一次查询；
+ * 检查更新（首页"检查更新"按钮，设计移植自 Cabinet internal/update）：
+ * 两种触发共用同一个请求——用户点按钮（结果弹窗/Toast），以及首页冷启动的静默
+ * 检查（2026-12-27 起，只为在按钮上亮"有新版本"红点；至多每天一次、失败静默，
+ * 节流与已知新版的持久化在 [UpdateReminder]）。无后台服务、无轮询——应用不在
+ * 前台时不发任何请求。
  * 查 GitHub releases 列表选最新正式发布（新制 vX.Y.Z + 旧制 stable-* 双制式并存），
  * 与构建日期比较后提示，**不内置下载安装**（提示后跳 Release 页由用户手动下载
  * ——不申请 REQUEST_INSTALL_PACKAGES 敏感权限，维持"最小权限集"的合规形象）。
@@ -96,8 +99,9 @@ fun isNewer(latestDate: String, buildDate: String): Boolean = latestDate > build
  * - **API 查询 3 秒超时**；失败归因为简短中文文案（中国大陆直连 api.github.com
  *   通常不可达，文案如实提示"需可访问 GitHub 的网络环境"），不猜代理不重试。
  *
- * 【线程】[fetchReleasesJson] 做网络 IO，调用方须在后台线程调用（连线页走
- * worker executor）；[parseReleases]/[isNewer] 纯函数，Robolectric 单测覆盖。
+ * 【线程】[fetchReleasesJson] 做网络 IO，调用方须在后台线程调用（首页经
+ * [UpdateReminder] 丢给一次性线程）；[parseReleases]/[isNewer] 纯函数，Robolectric
+ * 单测覆盖。
  */
 class AppUpdateChecker(private val buildDate: String) {
 

@@ -2,6 +2,7 @@ package com.xqdk.chess.views
 
 import android.os.Bundle
 import android.util.Log
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -11,6 +12,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.xqdk.chess.R
+import com.xqdk.chess.guide.GuideHost
+import com.xqdk.chess.guide.GuideLink
+import com.xqdk.chess.guide.GuideLinks
 
 class WebviewActivity : AppCompatActivity() {
 
@@ -36,7 +40,27 @@ class WebviewActivity : AppCompatActivity() {
         }
 
         val webView: WebView = findViewById(R.id.webview)
-        webView.webViewClient = WebViewClient()
+        // 帮助页里的引导入口（xqdk://guide/start | tour，见 GuideLinks）：只拦截这两个
+        // 完整地址并触发本地动作，随后关掉本页让引导落在底下的落地页；其余链接保持
+        // WebView 默认行为（帮助页为应用内静态页，页内无外链）
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val activity = this@WebviewActivity
+                return when (GuideLinks.parse(request.url?.toString())) {
+                    GuideLink.START_GUIDE -> {
+                        GuideHost.startGuide(activity)
+                        activity.finish()
+                        true
+                    }
+                    GuideLink.START_TOUR -> {
+                        GuideHost.startTour(activity)
+                        activity.finish()
+                        true
+                    }
+                    null -> false
+                }
+            }
+        }
         webView.settings.javaScriptEnabled = true
 
         // https://chromium.googlesource.com/chromium/src/+/HEAD/android_webview/docs/web-page-layout.md

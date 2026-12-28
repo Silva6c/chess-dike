@@ -80,6 +80,9 @@ class LauncherDecorLayout @JvmOverloads constructor(
 
     private var animator: ValueAnimator? = null
 
+    /** 外部暂停开关：新手引导蒙层挂载期间点阵在蒙层下继续重绘纯属空转 */
+    private var decorPaused = false
+
     /** 行波相位（0..2π 循环） */
     private var wave = 0f
 
@@ -210,7 +213,14 @@ class LauncherDecorLayout @JvmOverloads constructor(
     // ==================== 动画生命周期 ====================
 
     private fun shouldAnimate(): Boolean =
-        isAttachedToWindow && visibility == VISIBLE && windowVisibility == VISIBLE
+        !decorPaused && isAttachedToWindow && visibility == VISIBLE && windowVisibility == VISIBLE
+
+    /** 暂停/恢复律动（引导蒙层挂载期间调用；涟漪不受影响，蒙层会拦住触摸） */
+    fun setDecorPaused(paused: Boolean) {
+        if (decorPaused == paused) return
+        decorPaused = paused
+        updateAnimator()
+    }
 
     private fun updateAnimator() {
         if (!shouldAnimate()) {
@@ -320,6 +330,12 @@ class LauncherDecorLayout @JvmOverloads constructor(
 
     /** 单点基准半径（px；mdpi 下即 dp 值），供单测锁定"点不小于用户验收版" */
     internal fun baseRadiusForTest(): Float = baseRadius
+
+    /** 律动动画是否正在运行（引导蒙层挂载期间应为 false） */
+    internal fun isAnimatingForTest(): Boolean = animator?.isRunning == true
+
+    /** 外部暂停开关当前是否生效 */
+    internal fun isDecorPausedForTest(): Boolean = decorPaused
 
     private companion object {
         const val TWO_PI = (Math.PI * 2.0).toFloat()

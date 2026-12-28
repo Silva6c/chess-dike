@@ -32,6 +32,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.xqdk.chess.R
 import com.xqdk.chess.assist.ScreenAssistService
+import com.xqdk.chess.guide.GuideHost
 
 /**
  * 连线工作页（美学终稿 §3.2）：纸底仪器面（识别点阵 + 状态行 + hero + 河界线）+
@@ -196,6 +197,10 @@ class AssistActivity : AppCompatActivity() {
             btnOverlayScale.text = next.label
         }
 
+        // 面板按钮说明（2026-12-27）：在预览的悬浮窗面板上逐按钮高亮讲解，不需要
+        // 任何权限、不启动录屏（见 GuideHost.startTour）
+        findViewById<Button>(R.id.btn_panel_tour).setOnClickListener { GuideHost.startTour(this) }
+
         btnOverlay.setOnClickListener {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -316,9 +321,13 @@ class AssistActivity : AppCompatActivity() {
         refreshStatus()
         statusHandler.removeCallbacks(statusRunnable)
         statusHandler.postDelayed(statusRunnable, 1000)
+        // 新手引导 / 按钮说明进行中才挂蒙层，否则零开销（见 GuideHost）
+        GuideHost.attach(this)
     }
 
     override fun onPause() {
+        // 蒙层只跟当前页：离开即卸（去系统设置授权回来会重新挂上并续接）
+        GuideHost.detach(this)
         super.onPause()
         statusHandler.removeCallbacks(statusRunnable)
     }
@@ -495,11 +504,20 @@ class AssistActivity : AppCompatActivity() {
             dotGrid.setAssistState(mapped)
         } else {
             val pending = !overlayOk || !notifOk
-            setStateDot(color(if (pending) R.color.xq_amber else R.color.xq_jade))
-            setTextIfChanged(tvStatus, if (pending) "待授权" else "已就绪")
+            // 服务侧收场原因优先：录屏被系统停止后 running=false，原实现只显示
+            // "已就绪/待授权"，用户看不到面板为何消失（2026-12-20 录屏停止残留修复配套）
+            val stoppedBySystem = svc?.isProjectionStoppedBySystem() == true
+            setStateDot(color(if (pending || stoppedBySystem) R.color.xq_amber else R.color.xq_jade))
+            setTextIfChanged(tvStatus, when {
+                stoppedBySystem -> "录屏已停止，请重新开始"
+                pending -> "待授权"
+                else -> "已就绪"
+            })
             setHero(false)
             riverLine.setBreathing(false)
             dotGrid.setAssistState(AssistState.IDLE)
         }
+        // 权限状态变了要让引导知道：授权步不再适用即自动进下一步（未在引导中零开销）
+        GuideHost.pageChanged()
     }
 }

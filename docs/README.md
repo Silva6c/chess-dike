@@ -11,8 +11,8 @@
 | [../DESIGN_BOUNDARIES.md](../DESIGN_BOUNDARIES.md) | 客观能力边界：只读输入、输出形态、权限与网络面、红线清单、自行验证方法 |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | 贡献指南：如何提问、从源码构建、提 PR 与红线清单 |
 | [../SECURITY.md](../SECURITY.md) | 安全政策：受支持版本、漏洞私密报告渠道与处置流程 |
-| [技术报告.md](技术报告.md) | 架构定稿：连线识别管线、引擎链路、悬浮窗、测试体系 |
-| [assist-helper.md](assist-helper.md) | 连线功能使用说明与原理 |
+| [技术报告.md](技术报告.md) | 架构定稿：连线识别管线、引擎链路、悬浮窗、学习模式、新手引导、测试体系 |
+| [assist-helper.md](assist-helper.md) | 功能说明：学习模式、新手引导与悬浮窗按钮说明、连线功能使用与原理 |
 | [../THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) | 第三方组件与许可义务清单（GPL 合规） |
 | [../LICENSE](../LICENSE) | GPL-3.0 全文 |
 

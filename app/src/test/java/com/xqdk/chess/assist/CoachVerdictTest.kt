@@ -1,8 +1,5 @@
 package com.xqdk.chess.assist
 
-import com.xqdk.chess.assist.ScreenAssistService.Companion.coachIsBadMove
-import com.xqdk.chess.assist.ScreenAssistService.Companion.coachPlainAllowed
-import com.xqdk.chess.assist.ScreenAssistService.Companion.coachQualityGate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

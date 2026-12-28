@@ -29,5 +29,7 @@
     <color name="xq_jade">#2E7D32</color>
     <color name="xq_amber">#9A5B00</color>
     <color name="xq_warn">#C62828</color>
+    <!-- 新手引导蒙层：暖黑约 62% 遮罩（挖洞处露出真控件），只用于引导/按钮说明 -->
+    <color name="xq_scrim">#9E17140F</color>
 
 </resources>

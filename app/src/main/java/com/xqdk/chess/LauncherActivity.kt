@@ -5,20 +5,29 @@
  */
 package com.xqdk.chess
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import com.xqdk.chess.assist.AppUpdateChecker
+import com.xqdk.chess.assist.UpdateReminder
+import com.xqdk.chess.guide.GuideHost
+import java.util.concurrent.Executor
 
 /**
  * 开局分流落地页（2026-11-09 用户拍板，参照象棋鱼 MainActivity 模式）：启动后按
  * "学习模式 / 连线模式"分流，帮助/关于入口与检查更新（2026-11-10 自连线页上移，
- * 版本页脚）都在本页。
+ * 版本页脚）都在本页。有新版本时"检查更新"按钮亮红点（2026-12-27）：冷启动
+ * 静默检查（至多每天一次）+ 手动点击共用同一份已知新版状态，见 [UpdateReminder]。
  * 免责弹窗随 launcher 语义一并迁入：每次冷启动必弹（savedInstanceState 守卫=
  * 配置重建走恢复路径不重弹；isTaskRoot 守卫=singleTask 复用/通知唤起不重弹），
- * 弹窗在屏时旋转由 onResume 补弹兜底（体检 P1 旁路缺口语义原样保留）。
+ * 配置重建时未同意的弹窗由 onCreate 的恢复分支补弹。
+ * 新手引导（2026-12-27）：全新安装首次冷启动在免责「同意并继续」之后自动演示
+ * （老用户升级不自动弹），引导/按钮说明的蒙层随 onResume 挂、onPause 卸，见 [GuideHost]。
  */
 class LauncherActivity : AppCompatActivity() {
 
@@ -47,10 +56,33 @@ class LauncherActivity : AppCompatActivity() {
 
         /** 免责同意态的 savedInstanceState 键（仅跨配置重建传递，不持久化——冷启动必重弹） */
         private const val KEY_DISCLAIMER_AGREED = "disclaimer_agreed"
+
+        /**
+         * 更新提醒的构造出口。生产 = [newReminder]（独立线程联网）；单测注入不触网
+         * 的假实现（见 LauncherUpdateBadgeTest）。凡在 JVM 里构建本页的测试都必须
+         * 注入，否则冷启动静默检查会真的联网。
+         */
+        internal var reminderFactory: (Context) -> UpdateReminder = { newReminder(it) }
+
+        private fun newReminder(context: Context): UpdateReminder = UpdateReminder(
+            context.getSharedPreferences(UpdateReminder.PREFS_NAME, Context.MODE_PRIVATE),
+            BuildConfig.BUILD_DATE,
+            check = { AppUpdateChecker(BuildConfig.BUILD_DATE).check() },
+            // 一次性线程（查询完毕自然回收，不留滞留池）
+            executor = Executor { task -> Thread(task, "update-check").start() },
+        )
+
+        /** 单测收尾还原生产出口（companion 状态跨用例存活，不还原会串到别的测试类） */
+        internal fun resetReminderFactoryForTest() {
+            reminderFactory = { newReminder(it) }
+        }
     }
 
     /** 免责同意态（仅本实例内存，经 savedInstanceState 跨配置重建） */
     private var disclaimerAgreed = false
+
+    /** 版本提醒：已知新版（红点）+ 冷启动静默检查节流，状态在 [UpdateReminder] */
+    private lateinit var reminder: UpdateReminder
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +91,8 @@ class LauncherActivity : AppCompatActivity() {
         // 每次应用启动必弹；savedInstanceState/isTaskRoot 双守卫语义从连线页原样迁入
         if (savedInstanceState == null && isTaskRoot()) {
             maybeShowDisclaimer()
+            // 新手引导：冷启动落一次"全新安装 / 升级安装"决定（已有决定零写入）
+            GuideHost.decideAutoStart(this)
         } else {
             disclaimerAgreed = savedInstanceState?.getBoolean(KEY_DISCLAIMER_AGREED, false) ?: false
             if (!disclaimerAgreed) maybeShowDisclaimer()
@@ -82,34 +116,50 @@ class LauncherActivity : AppCompatActivity() {
         // 版本页脚：versionName 含构建元数据（describe 推导），构建日期是检查更新的比较口径
         findViewById<android.widget.TextView>(R.id.tv_version_footer).text =
             "v${BuildConfig.VERSION_NAME} · 构建 ${BuildConfig.BUILD_DATE}"
+        reminder = reminderFactory(this)
+        // 上次检查记下的新版先亮红点（已装上新版则作废），不等联网
+        showUpdateBadge(reminder.knownNewer() != null)
         setupUpdateCheck()
+        silentUpdateCheck(savedInstanceState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 新手引导 / 按钮说明进行中才挂蒙层，否则零开销（见 GuideHost）
+        GuideHost.attach(this)
+    }
+
+    override fun onPause() {
+        // 蒙层只跟当前页：离开即卸，回到任一页面时续接
+        GuideHost.detach(this)
+        super.onPause()
     }
 
     /**
-     * 检查更新：仅手动触发（不主动检查是产品拍板），自连线页上移（2026-11-10 用户
-     * 拍板"移动到首页"）。查询走独立线程（AppUpdateChecker.check 为网络 IO，3s 超时），
-     * 结果回主线程弹窗/Toast；按钮检查期间禁用防重复点击。失败如实提示——
-     * api.github.com 在中国大陆通常需可访问 GitHub 的网络环境
+     * 检查更新：手动点击，立即联网（AppUpdateChecker.check 为网络 IO，3s 超时），
+     * 结果回主线程弹窗/Toast；按钮检查期间禁用防重复点击。结果同时交给
+     * [UpdateReminder] 落盘——发现新版则红点跨启动保留，已最新则熄灭。失败如实
+     * 提示——api.github.com 在中国大陆通常需可访问 GitHub 的网络环境
      */
     private fun setupUpdateCheck() {
         val btnUpdate = findViewById<Button>(R.id.btn_check_update)
         btnUpdate.setOnClickListener {
             btnUpdate.isEnabled = false
             btnUpdate.text = "检查中…"
-            val checker = com.xqdk.chess.assist.AppUpdateChecker(BuildConfig.BUILD_DATE)
-            // 一次性线程（查询完毕自然回收，不留滞留池）
-            Thread {
-                val result = checker.check()
-                runOnUiThread {
-                    btnUpdate.isEnabled = true
-                    btnUpdate.text = "检查更新"
-                    when (result) {
-                        is com.xqdk.chess.assist.UpdateResult.UpToDate ->
-                            android.widget.Toast.makeText(this,
-                                "已是最新版本（构建日期 ${BuildConfig.BUILD_DATE}）",
-                                android.widget.Toast.LENGTH_SHORT).show()
-                        is com.xqdk.chess.assist.UpdateResult.Newer ->
-                            androidx.appcompat.app.AlertDialog.Builder(this)
+            reminder.manualCheck { result, known ->
+                // 查询期间页面已关闭（返回/系统回收）：不再碰窗口，弹窗会因窗口 token
+                // 失效而崩溃；结果已落盘，下次启动红点照常反映
+                if (isFinishing || isDestroyed) return@manualCheck
+                btnUpdate.isEnabled = true
+                btnUpdate.text = "检查更新"
+                showUpdateBadge(known != null)
+                when (result) {
+                    is com.xqdk.chess.assist.UpdateResult.UpToDate ->
+                        android.widget.Toast.makeText(this,
+                            "已是最新版本（构建日期 ${BuildConfig.BUILD_DATE}）",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    is com.xqdk.chess.assist.UpdateResult.Newer ->
+                        androidx.appcompat.app.AlertDialog.Builder(this)
                                 .setTitle("发现新版本 ${result.tag}")
                                 .setMessage(
                                     "最新稳定版发布于 ${result.date}（当前构建 ${BuildConfig.BUILD_DATE}）。\n\n" +
@@ -128,13 +178,34 @@ class LauncherActivity : AppCompatActivity() {
                                 }
                                 .setNegativeButton("取消", null)
                                 .show()
-                        is com.xqdk.chess.assist.UpdateResult.Failure ->
-                            android.widget.Toast.makeText(this, result.message,
-                                android.widget.Toast.LENGTH_LONG).show()
-                    }
+                    is com.xqdk.chess.assist.UpdateResult.Failure ->
+                        android.widget.Toast.makeText(this, result.message,
+                            android.widget.Toast.LENGTH_LONG).show()
                 }
-            }.start()
+            }
         }
+    }
+
+    /**
+     * 冷启动静默检查（2026-12-27 新版红点）：非配置重建、且距上次任一次检查满
+     * 24 小时才发起（节流见 [UpdateReminder]）。结果只调红点——发现新版不弹窗，
+     * 失败不提示（中国大陆直连 api.github.com 通常不可达，启动即报错纯属打扰）。
+     * 回调不设"页面已关闭"守卫：这里只改 View 属性、不开窗，页面关了改也无害
+     * （手动路径会弹窗，那条才有守卫）。
+     */
+    private fun silentUpdateCheck(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null) return
+        reminder.silentCheckIfDue(System.currentTimeMillis()) { known ->
+            showUpdateBadge(known != null)
+        }
+    }
+
+    /** 红点显隐；按钮的无障碍朗读同步带出"有新版本"（红点本身不进无障碍树） */
+    private fun showUpdateBadge(visible: Boolean) {
+        findViewById<View>(R.id.dot_update_available).visibility =
+            if (visible) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.btn_check_update).contentDescription =
+            if (visible) getString(R.string.check_update_new_version) else null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -154,6 +225,9 @@ class LauncherActivity : AppCompatActivity() {
             .setPositiveButton("同意并继续") { d, _ ->
                 disclaimerAgreed = true
                 d.dismiss()
+                // 引导排在免责弹窗之后：全新安装且待自动演示才启动（蒙层会叠在
+                // 弹窗之上，所以必须等弹窗关闭）
+                GuideHost.autoStart(this)
             }
             .setNegativeButton("不同意并退出") { _, _ ->
                 finishAffinity()

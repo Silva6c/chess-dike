@@ -43,6 +43,14 @@ class RecognitionResult(
  */
 class BoardTracker(private val confirmCount: Int = 3) {
 
+    companion object {
+        /**
+         * 长期不稳定自愈门限：连续这么多帧未确认即丢弃旧确认、重走首次确认。
+         * ReplayBudget 的跟踪路上限据此接线（必须容得下"自愈 + 重新连续确认"这条链）。
+         */
+        const val SELF_HEAL_UNSTABLE_FRAMES = 12
+    }
+
     enum class Event {
         /** 稳定新局确认 */
         NEW_BOARD,
@@ -111,7 +119,7 @@ class BoardTracker(private val confirmCount: Int = 3) {
         // 无限持续、建议被抑制，用户看到的就是"卡住不动"。连续 12 帧未确认即丢弃
         // 旧确认，重新走首次确认流程（仍需连续 confirmCount 帧一致，瞬时坏帧/
         // 幽灵帧难以蒙混）。
-        if (unstableStreak >= 12) {
+        if (unstableStreak >= SELF_HEAL_UNSTABLE_FRAMES) {
             confirmed = null
             candidate = null
             candidateHits = 0

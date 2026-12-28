@@ -10,6 +10,7 @@ import com.xqdk.chess.gamelogic.Zobrist;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class BHOpenBook extends OpenBookBase {
 
@@ -29,12 +30,23 @@ public class BHOpenBook extends OpenBookBase {
     }
 
 
+    /**
+     * 查询 SQL 拼装（包内可见，供单测直测）。Locale.US：%d 在阿拉伯语/波斯语等默认
+     * Locale 下产出本地数字，SQLite 解析 vkey 直接语法错误——异常被 get() 吞掉后
+     * 表现为开局库静默失效（2026-12-20 Locale 残留修复）。vkey 是内部 Zobrist 值
+     * 而非外部输入，拼接无注入面；若将来改为外部输入须换参数化查询。
+     */
+    static String buildSql(long vkey) {
+        return String.format(Locale.US,
+                "select * from bhobk where vvalid = 1 and vkey = %d order by vscore desc, vwin desc limit 5", vkey);
+    }
+
     @Override
     protected List<BookData> get(long vkey) {
         List<BookData> list = new ArrayList<>();
         Cursor cursor = null;
         try {
-            String sql = String.format("select * from bhobk where vvalid = 1 and vkey = %d order by vscore desc, vwin desc limit 5", vkey);
+            String sql = buildSql(vkey);
             Log.d("BHOpenBook", "get: " + sql);
             cursor = db.rawQuery(sql, null);
             // 列索引先取一次并判 -1（Lint Range：getColumnIndex 可能返回 -1）

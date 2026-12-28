@@ -5,6 +5,10 @@
     <string name="main_hero">看穿这一局</string>
     <string name="main_help">帮助</string>
     <string name="main_about">关于</string>
+    <!-- "检查更新"按钮亮红点（有新版本）时的无障碍朗读文案；红点本身不进无障碍树 -->
+    <string name="check_update_new_version">检查更新（有新版本）</string>
+    <!-- 连线页设置区「面板按钮说明」芯片：在预览面板上逐按钮高亮讲解 -->
+    <string name="assist_panel_tour">面板按钮说明</string>
 
     <!-- 项目身份标识（非翻译资源）：关于页/Manifest 元数据共用，勿改 -->
     <string name="app_author" translatable="false">Silva6c</string>

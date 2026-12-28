@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首页"检查更新"芯片的新版红点（有新版本时显示）：警示红 + 芯片同色描边，
+     压在芯片圆角上不与描边糊成一团；静态不闪烁（动效预算内不新增循环动效） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/xq_warn" />
+    <stroke
+        android:width="1.5dp"
+        android:color="@color/xq_surface" />
+</shape>

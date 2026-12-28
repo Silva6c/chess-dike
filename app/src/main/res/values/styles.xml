@@ -108,6 +108,36 @@
         <item name="android:maxLines">1</item>
     </style>
 
+    <!-- 引导文字按钮（跳过引导 / 按钮说明链接 / 跟着做一遍新手引导）：透明底 + 涟漪 +
+         朱砂字。Material3 下 <Button> 是 MaterialButton，background="@null" 压不住主题的
+         实底药丸，必须继承 TextButton 样式 -->
+    <style name="GuideTextButton" parent="Widget.Material3.Button.TextButton">
+        <item name="android:textColor">@color/xq_zhu</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- 引导卡次级按钮（收尾步「悬浮窗按钮说明」/ 按钮说明页脚「跟着做一遍新手引导」）：
+         描边药丸 + 朱砂字常规字重，比 MainButton 轻一档；当入口用的文字不做裸高亮链接
+         （2026-12-27 用户走查拍板，至少要有边框）。与 MainButton 同理须关 backgroundTint；
+         inset 清零让描边贴满按钮高度，不受 M3 默认 6dp 上下内缩压扁 -->
+    <style name="GuideOutlineButton" parent="">
+        <item name="android:background">@drawable/guide_btn_outline</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:textColor">@color/xq_zhu</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:gravity">center</item>
+    </style>
+
     <!-- ==== 悬浮窗样式（对齐 Cabinet overlay_panel 三列布局）==== -->
 
     <!-- 状态行小字（● 运行中 · 用时）：次级灰 -->

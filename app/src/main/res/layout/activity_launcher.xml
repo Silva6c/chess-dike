@@ -9,6 +9,7 @@
     android:scrollbars="none">
 
     <com.xqdk.chess.ui.LauncherDecorLayout
+        android:id="@+id/launcher_decor"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
@@ -185,7 +186,9 @@
         </LinearLayout>
 
         <!-- 版本页脚（低调收尾，与页面纸感一致）：版本+构建日期左、检查更新芯片右。
-             检查更新自连线页上移（2026-11-10 用户拍板），逻辑见 LauncherActivity -->
+             检查更新自连线页上移（2026-11-10 用户拍板），逻辑见 LauncherActivity。
+             外层 FrameLayout 只为给芯片叠"有新版本"红点（2026-12-27）：红点静态不闪烁，
+             点击穿透到芯片；显隐见 LauncherActivity.showUpdateBadge -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -202,13 +205,29 @@
                 android:textSize="11sp"
                 tools:text="v3.3 · 构建 20261110" />
 
-            <Button
-                android:id="@+id/btn_check_update"
-                style="@style/ValueChip"
+            <FrameLayout
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="检查更新"
-                tools:ignore="HardcodedText" />
+                android:layout_height="wrap_content">
+
+                <Button
+                    android:id="@+id/btn_check_update"
+                    style="@style/ValueChip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="检查更新"
+                    tools:ignore="HardcodedText" />
+
+                <View
+                    android:id="@+id/dot_update_available"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/update_badge_dot"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
     </com.xqdk.chess.ui.LauncherDecorLayout>
 </ScrollView>

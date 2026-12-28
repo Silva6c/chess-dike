@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 新手引导说明卡（2026-12-27，参照皮卡鱼 first-guide__card 的结构）：
+     头部「n / 总数」+「跳过引导」（末步隐藏）→ 标题 → 正文 → 主按钮 → 次级描边按钮。
+     纸面卡 + 朱砂描边沿用落地页小卡背景，靠阴影浮在蒙层之上；位置由
+     GuideOverlayView 按 GuideGeometry.placeCard 计算（目标下方 / 上方 / 居中偏下） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/guide_card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bento_card_zhu"
+    android:elevation="6dp"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="14dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/guide_progress"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/xq_muted"
+            android:textSize="12sp"
+            tools:ignore="HardcodedText"
+            tools:text="1 / 13" />
+
+        <!-- Material3 下 Button 实为 MaterialButton：background="@null" 压不住主题的
+             实底药丸，无边框文字按钮必须继承 TextButton 样式（透明底 + 涟漪） -->
+        <Button
+            android:id="@+id/guide_skip"
+            style="@style/GuideTextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="跳过引导"
+            tools:ignore="HardcodedText" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/guide_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/xq_ink_text"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        tools:ignore="HardcodedText"
+        tools:text="学习模式" />
+
+    <TextView
+        android:id="@+id/guide_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:lineSpacingExtra="4dp"
+        android:textColor="@color/xq_ink_text"
+        android:textSize="14sp"
+        tools:ignore="HardcodedText"
+        tools:text="说明正文" />
+
+    <Button
+        android:id="@+id/guide_primary"
+        style="@style/MainButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        tools:ignore="HardcodedText"
+        tools:text="下一步" />
+
+    <Button
+        android:id="@+id/guide_tour_link"
+        style="@style/GuideOutlineButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="悬浮窗按钮说明"
+        android:visibility="gone"
+        tools:ignore="HardcodedText" />
+</LinearLayout>

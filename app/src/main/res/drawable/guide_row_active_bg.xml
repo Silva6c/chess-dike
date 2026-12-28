@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 按钮说明列表的当前行底色：朱砂 10% 实底（"当前项"只靠底色区分，不另加描边） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#1AA33D32" />
+    <corners android:radius="9dp" />
+</shape>

@@ -3,14 +3,19 @@ package com.xqdk.chess.learn
 import android.content.Context
 import com.xqdk.chess.LauncherActivity
 import com.xqdk.chess.R
+import com.xqdk.chess.assist.UpdateReminder
+import com.xqdk.chess.assist.UpdateResult
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.Executor
 
 /**
  * 启动冒烟：开局分流落地页（新 launcher）与学习模式页在 JVM 内完整启动不闪退，
@@ -20,6 +25,24 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class LearnLaunchRobolectricTest {
 
+    @Before
+    fun 不触网() {
+        // 落地页冷启动会静默检查更新：JVM 里不得真联网，注入就地返回的假检查
+        LauncherActivity.reminderFactory = { ctx ->
+            UpdateReminder(
+                ctx.getSharedPreferences(UpdateReminder.PREFS_NAME, Context.MODE_PRIVATE),
+                com.xqdk.chess.BuildConfig.BUILD_DATE,
+                check = { UpdateResult.Failure("单测不联网") },
+                executor = Executor { it.run() },
+            )
+        }
+    }
+
+    @After
+    fun 还原工厂() {
+        LauncherActivity.resetReminderFactoryForTest()
+    }
+
     @Test
     fun `落地页启动不闪退且控件在位`() {
         val launcher = Robolectric.buildActivity(LauncherActivity::class.java).setup().get()
@@ -27,6 +50,8 @@ class LearnLaunchRobolectricTest {
         assertNotNull("应有连线模式卡", launcher.findViewById(R.id.card_assist))
         assertNotNull("应有帮助入口", launcher.findViewById(R.id.button_help))
         assertNotNull("应有关于入口", launcher.findViewById(R.id.button_about))
+        assertNotNull("应有检查更新按钮", launcher.findViewById(R.id.btn_check_update))
+        assertNotNull("应有新版红点", launcher.findViewById(R.id.dot_update_available))
     }
 
     @Test

@@ -2,7 +2,7 @@
 <!-- 悬浮窗窗口2（见招拆招教练窗，2026-11-30；2026-12-01 v2 三合一扩为三行）。
      尺寸契约：总宽 360dp = 锚定行 332dp + 根 padding 14dp×2；高约 150dp（行1 两行
      14sp + 行2/行3 各两行 12sp + padding 堆叠，三行全出时的自然高度）——
-     ScreenAssistService.ensureCoachWindow 的 dp(360)/dp(150) 估算值须同步
+     CoachWindowController.ensureCoachWindow 的 dp(360)/dp(150) 估算值须同步
      （只影响默认落位与屏内钳制，窗口本体 WRAP_CONTENT）。
      行1/行2/行3 各 maxLines=2 超长省略——教练窗"精简直达要害"，不滚动不展开。
      显示大小档（#20，2026-12-13）：尺寸契约不变，由 OverlayCoachView.contentScale

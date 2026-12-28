@@ -33,7 +33,7 @@
 
 - 唯一输出形态是悬浮窗：迷你棋盘回显 + 建议箭头 + 候选着法与优势文本。
 - 识别结果回显到迷你棋盘，使用者可随时核对软件的"理解"是否正确。
-- 悬浮窗窗口带 `FLAG_SECURE`（ScreenAssistService.kt）：提示窗本身不进
+- 悬浮窗窗口带 `FLAG_SECURE`（OverlayWindow.kt / CoachWindow.kt）：提示窗本身不进
   录屏合成——"看得见但不入镜"。
 - **不提供任何机器可读的识别结果接口**：无广播、无 ContentProvider、
   无本地监听端口、无文件协议导出——外部自动化脚本无法把本应用当作
@@ -48,7 +48,7 @@
 | `SYSTEM_ALERT_WINDOW` | 悬浮窗建议展示 |
 | `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PROJECTION` | 录屏识别运行期的前台服务与常驻通知（可见、可停） |
 | `POST_NOTIFICATIONS` | 展示上述前台通知 |
-| `INTERNET` | 仅用于手动"检查更新"查询 GitHub Releases（见第 5 节） |
+| `INTERNET` | 仅用于"检查更新"查询 GitHub Releases（手动点击 + 冷启动至多每天一次的静默检查；见第 5 节） |
 
 不申请相机、定位、录音、通讯录、`QUERY_ALL_PACKAGES` 等任何与功能无关
 的权限；`allowBackup="false"`、禁用明文流量（`usesCleartextTraffic=false`）。
@@ -60,10 +60,13 @@
 - **全离线单机**：识别、引擎分析、开局库查询全部在本机完成。本应用
   **不连接电脑端、没有任何对局平台通信**（与姊妹项目"内阁 Cabinet"的
   WSS 连线能力无关，不要混淆）。
-- 唯一出站请求：连线页**手动**点"检查更新"时查询
+- 唯一出站请求：落地页"检查更新"查询
   `api.github.com/repos/Silva6c/chess-dike/releases`（3 秒超时，只查
-  版本号不下载任何文件；失败静默提示）。无自动检查、无遥测、无统计
-  上报、无云库查询。
+  版本号不下载任何文件）。两种触发、同一个请求——用户**手动**点击按钮
+  （发现新版弹窗、失败提示原因）；应用**冷启动时的静默检查**（2026-12-27
+  起，只用于在按钮上亮"有新版本"红点：不弹窗、失败静默，距上次检查——手动
+  或静默——满 24 小时才发起，至多每天一次；无后台服务、无轮询，应用不在
+  前台时不发任何请求）。无遥测、无统计上报、无云库查询。
 - 引擎为随包分发的皮卡鱼（Pikafish，GPL-3.0，预编译 `.so` 于
   `app/src/main/pikafish/`，完整性基线见
   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) §7 的 SHA-256 表），
@@ -111,7 +114,7 @@
    （HttpURLConnection → api.github.com），无 OkHttp/WebSocket/云库。
 4. **审输出接口**：`exported` 组件仅主入口 Activity（Manifest 逐个数）；
    悬浮窗实现位于 `app/src/main/java/com/xqdk/chess/assist/`
-   （ScreenAssistService.kt + ui/ 视图，建议展示，无对外动作）。
+   （assist/ 的 ScreenAssistService 壳与各控制器 + ui/ 视图，建议展示，无对外动作）。
 5. **验引擎完整性**：[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
    §7 的皮卡鱼预编译 `.so` SHA-256 基线逐文件核对。
 6. **验签名**：v3.2 起的证书指纹与核验命令见

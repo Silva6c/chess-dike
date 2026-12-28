@@ -6,8 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 唯一网络用途：连线页"检查更新"按钮手动查询 GitHub releases 元数据
-         （用户主动触发、不自动检查、不内置下载）；识别/引擎/开局库/帮助页全部本地 -->
+    <!-- 唯一网络用途：首页"检查更新"查询 GitHub releases 元数据——用户点按钮，或
+         冷启动时至多每天一次的静默检查（同一请求，只用于按钮亮"有新版本"红点，
+         失败静默；无后台服务、无轮询）；不内置下载，识别/引擎/开局库/帮助页全部本地 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application

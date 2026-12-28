@@ -11,15 +11,30 @@
   li { margin:4px 0; }
   .disclaimer { background:#3a2a2a; border:1px solid #b06a6a; border-radius:8px; padding:10px 12px; margin-top:20px; font-size:13px; }
   .credits { color:#9fb3c8; font-size:12px; margin-top:16px; }
+  /* 新手引导入口框（2026-12-27）：两个按钮由应用内拦截并触发本地演示，不发生网页跳转。
+     当入口用的文字不做裸高亮链接，做成描边按钮（至少要有边框）；inline-block + nowrap
+     保证窄屏折行时整颗按钮换行、不在词内断开 */
+  .guide-entry { background:#26303d; border:1px solid #8a7a34; border-radius:8px; padding:10px 12px; margin:12px 0 0; font-size:14px; }
+  .guide-entry a { display:inline-block; white-space:nowrap; color:#ffd54f; text-decoration:none; font-weight:bold;
+      line-height:1.4; border:1px solid #c9ab3c; border-radius:8px; padding:7px 14px; margin:8px 8px 1px 0;
+      background:rgba(255,213,79,0.07); }
+  .guide-entry a:active { background:rgba(255,213,79,0.2); }
 </style>
 </head>
 <body>
 <h1>象棋迪克 · 使用说明</h1>
 
+<p class="guide-entry"><b>第一次使用？</b><br>
+  <a href="xqdk://guide/start">跟着做一遍新手引导</a>
+  <a href="xqdk://guide/tour">悬浮窗按钮说明</a>
+</p>
+
 <h2>开局分流</h2>
 <ul>
   <li>打开应用进入分流页：点击<b>学习模式</b>（人机对弈+走子纠正教学）或<b>连线模式</b>
       （屏幕识别+悬浮窗指导）进入对应功能；帮助与关于入口也在本页。</li>
+  <li>全新安装后首次启动会自动演示一遍<b>新手引导</b>（随时可跳过）；以后想重温，
+      点本页顶部的「跟着做一遍新手引导」。</li>
 </ul>
 
 <h2>学习模式（人机对弈 · 走子纠正教学）</h2>
@@ -81,6 +96,9 @@
       <b>更新</b>（纠正行棋方）、<b>闪电</b>（打断当前搜索，立即采纳当前最优）、<b>停止/关闭</b>（关闭需二次确认）；</li>
   <li>连线页可热切换识别引擎（ONNX 角点式 / YOLO 检测式）、思考制式（深度制/时间制，悬浮窗只显示对应切换档），悬浮窗主题（深色玻璃/纯黑 OLED/浅色纸感）在思考制式下方切换；</li>
   <li>点击迷你棋盘可切换候选着法；建议成熟显示绿色箭头，暂定为蓝色。</li>
+  <li><b>面板按钮说明</b>：悬浮窗每个按钮的含义，点本页顶部的「悬浮窗按钮说明」，或在连线页
+      设置区点「面板按钮说明」——会在页内预览一份悬浮窗面板并逐个按钮高亮讲解，
+      不需要任何权限、不启动录屏。</li>
   <li><b>性能诊断</b>（连线页设置区）：感觉识别变慢时打开，应用在系统 Download 目录
       新建 XQDK_诊断_*.md 并标明位置，持续记录会话参数、事件（引擎加载/切换/自愈/
       棋盘确认）、每帧识别的分段耗时与节拍、引擎搜索推进，并周期汇总统计（成功/
@@ -98,8 +116,9 @@
       给出徽章式批评（如"欠佳 0.60"）附对方下一步的威胁预告。窗口可拖动（位置跨会话记忆），
       挡住棋盘时主面板会有黄字提醒；开启不影响主面板建议与其他功能，重开会话默认关闭。
       识别不稳定或识别失效期间不出声（不解读幻影棋子）。</li>
-  <li><b>检查更新</b>（分流落地页版本页脚）：手动点击查询 GitHub 正式版（不自动检查）；
-      发现新版本会弹窗并可跳转下载页。查询需要可访问 GitHub 的网络环境，失败会提示原因。</li>
+  <li><b>检查更新</b>（分流落地页版本页脚）：有新版本时按钮上会亮红点——应用冷启动时每天至多静默查询一次
+      GitHub 正式版（不弹窗、失败不打扰）；点击按钮则立即检查，发现新版本会弹窗并可跳转下载页。
+      查询需要可访问 GitHub 的网络环境，手动检查失败会提示原因。</li>
 </ul>
 
 <h2>引擎对形态的定价参考（研究侧判据数字 · 界面不显示）</h2>

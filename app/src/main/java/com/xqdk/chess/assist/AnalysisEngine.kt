@@ -177,67 +177,112 @@ class AnalysisEngine(
             started = true
         }
         executor.execute {
-            while (!shuttingDown) {
-                if (engine == null || !ready) {
-                    // 启动/自愈（失败自动重试一次；仍失败上报后休眠再整体重试，
-                    // 引擎线程保持存活——原实现 started 闩使失败后永不恢复）
-                    var attempt = 0
-                    while (!ready && !shuttingDown && attempt < 2) {
-                        attempt++
-                        try {
-                            doStart()
-                        } catch (e: Exception) {
-                            Log.e(tag, "engine start failed (attempt $attempt)", e)
-                            if (attempt >= 2) {
-                                listener.onEngineError("引擎启动失败：${e.message ?: "未知原因"}（请重新连线重试）")
-                            }
-                        }
-                        if (!ready && !shuttingDown && attempt < 2) {
-                            runCatching { engine?.shutDown() }
-                            engine = null
-                            try { Thread.sleep(1200) } catch (e: InterruptedException) { return@execute }
-                        }
-                    }
-                    if (!ready) {
-                        try { Thread.sleep(3000) } catch (e: InterruptedException) { return@execute }
-                    }
-                    continue
-                }
-                // 锁内 compare-and-clear：裸读-清零两步之间 request(B) 写入的 B 会被
-                // 置 null 覆盖，新局面请求永久丢失（管线挂起到下一事件）
-                val fetched: String?
-                synchronized(lock) {
-                    val f = pendingFen
-                    pendingFen = null
-                    fetched = f
-                    if (f == null) {
-                        try { lock.wait(300) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); return@execute }
-                    } else {
-                        // 取局即视为本轮搜索开始（与 flashStop 同锁）：清残留打断标志 +
-                        // 置 searching——"取局后 go 前"窗口内的 flashStop 因此有效
-                        //（置位的 stop 会保留到读循环自查下发，不再被开头清零吃掉）
-                        stopRequested = false
-                        searching = true
-                    }
-                }
-                val fen = fetched ?: continue
-                try {
-                    searchOnce(fen)
-                } catch (e: Exception) {
-                    // 搜索中的任何异常（如引擎进程死亡、管道断裂）不得杀死引擎线程：
-                    // 释放引擎对象走自愈重启（原实现异常直接终止线程且 started 闩使
-                    // start() 永远 no-op，UI 永远停在"引擎思考中…"）
-                    Log.e(tag, "searchOnce failed", e)
-                    runCatching { engine?.shutDown() }
-                    engine = null
-                    ready = false
-                    listener.onEngineError("引擎搜索异常，正在自愈…")
-                }
-                // 回到空闲（覆盖正常 bestmove/超时兜底/异常各出口），flashStop 转入 no-op
-                searching = false
+            try {
+                runEngineLoop()
+            } catch (t: Throwable) {
+                // 顶层兜底（2026-12-20）：循环内各处只 catch(Exception)，Error
+                //（OutOfMemoryError / NoClassDefFoundError / StackOverflowError，以及
+                // 自愈回调自身再抛）会绕过自愈直接打死 analysis-engine 线程，UI 永远
+                // 停在"引擎预热中/思考中"。两处内层 catch(Exception) 的自愈语义不变，
+                // 这里只兜它们接不住的部分。
+                handleFatalThrowable(t)
+            } finally {
+                // started 闩复位：线程已退出，允许同一实例再次 start()
+                //（本仓服务每次 startCapture 都 new 新实例，此处保证闩语义正确）
+                synchronized(lock) { started = false }
             }
         }
     }
+
+    /** 引擎线程主循环（仅由 [start] 的 executor 任务调用；线程名 analysis-engine） */
+    private fun runEngineLoop() {
+        while (!shuttingDown) {
+            if (engine == null || !ready) {
+                // 启动/自愈（失败自动重试一次；仍失败上报后休眠再整体重试，
+                // 引擎线程保持存活——原实现 started 闩使失败后永不恢复）
+                var attempt = 0
+                while (!ready && !shuttingDown && attempt < 2) {
+                    attempt++
+                    try {
+                        doStart()
+                    } catch (e: Exception) {
+                        Log.e(tag, "engine start failed (attempt $attempt)", e)
+                        if (attempt >= 2) {
+                            listener.onEngineError("引擎启动失败：${e.message ?: "未知原因"}（请重新连线重试）")
+                        }
+                    }
+                    if (!ready && !shuttingDown && attempt < 2) {
+                        runCatching { engine?.shutDown() }
+                        engine = null
+                        try { Thread.sleep(1200) } catch (e: InterruptedException) { return }
+                    }
+                }
+                if (!ready) {
+                    try { Thread.sleep(3000) } catch (e: InterruptedException) { return }
+                }
+                continue
+            }
+            // 锁内 compare-and-clear：裸读-清零两步之间 request(B) 写入的 B 会被
+            // 置 null 覆盖，新局面请求永久丢失（管线挂起到下一事件）
+            val fetched: String?
+            synchronized(lock) {
+                val f = pendingFen
+                pendingFen = null
+                fetched = f
+                if (f == null) {
+                    try { lock.wait(300) } catch (e: InterruptedException) { Thread.currentThread().interrupt(); return }
+                } else {
+                    // 取局即视为本轮搜索开始（与 flashStop 同锁）：清残留打断标志 +
+                    // 置 searching——"取局后 go 前"窗口内的 flashStop 因此有效
+                    //（置位的 stop 会保留到读循环自查下发，不再被开头清零吃掉）
+                    stopRequested = false
+                    searching = true
+                }
+            }
+            val fen = fetched ?: continue
+            try {
+                searchOnce(fen)
+            } catch (e: Exception) {
+                // 搜索中的任何异常（如引擎进程死亡、管道断裂）不得杀死引擎线程：
+                // 释放引擎对象走自愈重启（原实现异常直接终止线程且 started 闩使
+                // start() 永远 no-op，UI 永远停在"引擎思考中…"）
+                Log.e(tag, "searchOnce failed", e)
+                runCatching { engine?.shutDown() }
+                engine = null
+                ready = false
+                listener.onEngineError("引擎搜索异常，正在自愈…")
+            }
+            // 回到空闲（覆盖正常 bestmove/超时兜底/异常各出口），flashStop 转入 no-op
+            searching = false
+        }
+    }
+
+    /**
+     * 引擎线程致命异常的统一出口（internal 供单测直测）：记日志 → 释放引擎进程并置
+     * 未就绪 → 走现有 Listener.onEngineError → ScreenAssistService.analysisListener
+     * → engineErrorText / setStatus("引擎异常：…")，不让界面停在"预热中"。
+     * 不做自动重试：OOM/链接错误多为资源耗尽或环境缺陷，定时重试只会形成风暴；
+     * 重启交给用户重新连线（startCapture 每次新建引擎实例）。
+     */
+    internal fun handleFatalThrowable(t: Throwable) {
+        runCatching { Log.e(tag, "analysis engine loop fatal", t) }
+        ready = false
+        searching = false
+        runCatching { engine?.shutDown() }
+        engine = null
+        // 关停过程中的致命异常只记日志，不再打扰 UI
+        if (shuttingDown) return
+        // listener 自身再抛也不能逃逸（runCatching 捕获 Throwable）
+        runCatching {
+            listener.onEngineError("分析线程异常（${t.javaClass.simpleName}），请重新连线")
+        }
+    }
+
+    /** 单测探针：引擎是否就绪（不参与业务） */
+    internal fun isReadyForTest(): Boolean = ready
+
+    /** 单测探针：引擎线程主循环是否在跑（start 闩，不参与业务） */
+    internal fun isStartedForTest(): Boolean = started
 
     private fun doStart() {
         val ec = EngineConfig().apply { workDir = context.filesDir.absolutePath }

@@ -147,8 +147,9 @@
                 tools:ignore="HardcodedText" />
         </LinearLayout>
 
-        <!-- 走势曲线卡片（step_row_bg：卡片面 + 1dp 描边） -->
+        <!-- 走势曲线卡片（step_row_bg：卡片面 + 1dp 描边）；id 供新手引导挖洞 -->
         <LinearLayout
+            android:id="@+id/learn_trend_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
@@ -185,8 +186,10 @@
             tools:ignore="HardcodedText" />
 
         <!-- 操作行：新局 / 悔棋 / 执方切换 / 强度档（线框款，主按钮同源描边；
-             主按钮文字"开新局"在四按钮等分下被截断，2026-11-23 真机反馈改两字） -->
+             主按钮文字"开新局"在四按钮等分下被截断，2026-11-23 真机反馈改两字）；
+             id 供新手引导挖洞 -->
         <LinearLayout
+            android:id="@+id/learn_button_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"

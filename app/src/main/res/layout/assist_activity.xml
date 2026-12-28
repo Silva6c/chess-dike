@@ -373,6 +373,32 @@
                 tools:ignore="HardcodedText" />
         </LinearLayout>
 
+        <!-- 面板按钮说明（2026-12-27）：老用户重温入口——在预览的悬浮窗面板上逐按钮
+             高亮讲解，不需要任何权限（见 GuideHost.startTour） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/assist_panel_tour"
+                android:textColor="@color/xq_ink_text"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_panel_tour"
+                style="@style/ValueChip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="查看"
+                tools:ignore="HardcodedText" />
+        </LinearLayout>
+
         <!-- 性能诊断：识别分段计时日志开关（默认关，开启后 ONNX 重建并输出五段
              耗时到 logcat）。诊断用途，真机排查识别耗时用，平时关闭零开销 -->
         <LinearLayout

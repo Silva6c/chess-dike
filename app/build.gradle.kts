@@ -65,11 +65,11 @@ android {
         applicationId = "com.xqdk.chess"
         minSdk = 26
         targetSdk = 33
-        // versionCode 地板 63（2026-12-13 v3.4.1 压平拍板）：公开仓新一轮压平后 git
-        // 提交数回落到 33，而 v3.4 已发布 vc43、本轮真机回归包到 vc62——地板 43 会
-        // 让装过 vc62 的设备判版本降级、装不上，故抬到 63（last+1）。
-        // 提交数超过 63 后本行自动失效，只增不减；下次压平前按当时 vc 重定地板。
-        versionCode = gitCommitCount.coerceAtLeast(63)
+        // versionCode 地板 77（2026-12-28 v3.5 压平拍板）：公开仓新一轮压平后 git
+        // 提交数回落到 34，而 v3.4.1 已发布 vc63、本轮真机回归包到 vc76——地板 63 会
+        // 让装过 vc76 的设备判版本降级、装不上，故抬到 77（last+1）。
+        // 提交数超过 77 后本行自动失效，只增不减；下次压平前按当时 vc 重定地板。
+        versionCode = gitCommitCount.coerceAtLeast(77)
         versionName = gitVersionName
         // 构建日期（yyyyMMdd）：检查更新的版本比较依据——公开仓"稳定版=一笔提交"
         // 会强推压平，versionCode（=提交数）随压平回落、前后不可比，与 cabinet
